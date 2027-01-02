@@ -311,6 +311,8 @@
     "unprovenOther": 0,
     "keptCuts": 0,
     "unprovenAgain": 0,
+    "discardedUnkept": 0,
+    "warmupsDiscardedUnkept": 0,
     "selectedOnlyRequests": 2,
     "selectedOnlyTestsSkipped": 4,
     "selectedOnlyRefusedGapped": 0,

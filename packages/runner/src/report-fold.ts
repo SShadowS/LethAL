@@ -1303,6 +1303,7 @@ export function foldEvents(statics: FoldStatics, events: readonly RunEvent[]): F
             ? { coverageAttribution: e.coverageAttribution }
             : {}),
           ...(e.coveredByStart !== undefined ? { coveredByStart: e.coveredByStart } : {}),
+          ...(e.ranNothing === true ? { ranNothing: true as const } : {}),
           ...(e.guardObserved !== undefined ? { guardObserved: e.guardObserved } : {}),
           ...(e.guardReached !== undefined ? { guardReached: e.guardReached } : {}),
           ...(e.reachedBy !== undefined ? { reachedBy: e.reachedBy } : {}),
@@ -1508,6 +1509,7 @@ export function foldEvents(statics: FoldStatics, events: readonly RunEvent[]): F
           stopEvidence: _stopEvidence,
           killingTestRef: _killingTestRef,
           coveredByStart: _coveredByStart,
+          ranNothing: _ranNothing, // R1520: the recheck ran tests
           ...kept
         } = prior;
         let rest = kept;

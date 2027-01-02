@@ -7,8 +7,10 @@ import { mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { initParser } from "@lethal/engine";
+import { ownTimeout } from "@lethal/engine/own-timeout";
 import {
   EARLY_LAST_BLOCKS_ENV,
+  REACH_PRUNE_ENV,
   UNIT_ORDER_ENV,
   type V3DaemonClose,
   readEarlyLastBlocks,
@@ -458,6 +460,37 @@ describe("PR-281: the split queue hands out the costliest scope first, through a
     expect(par.mutants).toHaveLength(total);
     expect(scoredOrder(events)).toEqual(manifest);
   });
+
+  test(
+    "R1520: with every mutant's tests left out, two lanes still end the run with every row",
+    async () => {
+      const root = await project();
+      const { total } = await learn(root);
+      const stub = new ParStub();
+      const asBefore = stub.baselineVerdict.bind(stub);
+      stub.baselineVerdict = (r) => {
+        const v = asBefore(r);
+        // Line 1 is the object's header: both tests run every procedure and miss every statement.
+        const entries = (v.coverage?.entries ?? []).map((e) => ({ ...e, line: 1 }));
+        return { ...v, coverage: { granularity: "line" as const, entries } } as TestVerdict;
+      };
+      splitOwner(stub);
+      const was = process.env[REACH_PRUNE_ENV];
+      process.env[REACH_PRUNE_ENV] = "on";
+      try {
+        const par = await session(root, stub, { workers: 2 });
+        expect(par.mutants).toHaveLength(total);
+        expect(par.mutants.map((m) => [m.verdict, m.ranNothing])).toEqual(
+          par.mutants.map(() => ["survived", true]),
+        );
+        expect(stub.activations).toEqual([]);
+      } finally {
+        if (was === undefined) Reflect.deleteProperty(process.env, REACH_PRUNE_ENV);
+        else process.env[REACH_PRUNE_ENV] = was;
+      }
+    },
+    ownTimeout(20_000),
+  );
 
   test("cost is TIME, not mutant count: the middle scope with slow tests goes before the scope with the most mutants and the manifest-first one", async () => {
     const root = await project();

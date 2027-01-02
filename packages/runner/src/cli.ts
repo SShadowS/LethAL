@@ -196,7 +196,7 @@ import {
 } from "./publisher";
 import type { AppPublisher, SpawnFn } from "./publisher";
 import { QuarantineStore } from "./quarantine-store";
-import { renderConsole, writeJsonReport } from "./report";
+import { RAN_NOTHING_TEXT, renderConsole, writeJsonReport } from "./report";
 import type { SessionReport } from "./report";
 import {
   checkOutPath,
@@ -7573,6 +7573,7 @@ export async function explainFromCli(parsed: ExplainCliConfig): Promise<number> 
   }
   for (const s of out.survivors) {
     console.error(`survivor ${s.batchIndex}/${s.mutantCode} ${s.file}:${s.line}`);
+    if (s.ranNothing === true) console.error(`  ${RAN_NOTHING_TEXT} (R1520)`);
     console.error(`  mark key: ${s.markKey}`);
     if (s.mark === undefined)
       console.error(

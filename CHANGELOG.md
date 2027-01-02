@@ -26,6 +26,8 @@ each one, and [`ROADMAP.md`](ROADMAP.md) indexes them.
 
 - **al-runner v3: `LETHAL_V3_EARLY_LAST_BLOCKS=1`, off by default** (R1447). A block of mutants that costs more than one lane's
   share of a batch's last window goes out one window earlier. It moves whole blocks only.
+- **al-runner v3: `LETHAL_V3_PREFETCH_STEPS=doubling`, off by default** (R1453). A mutant's covering test codeunits go out in steps of
+  1, 1, 2, 4, 8 ..., and the later ones only if no earlier one killed it. The value `2` and a run without the setting send what they sent.
 - **`lethal run --changed-tests`: did an edit of the tests lose a kill?** On al-runner v3 only. It compares today's tests with
   those of the latest full run in `--db`, and measures only what the changed tests decide. The report's `changedTests` accounts
   for every kill of that run: lost, survived now but in doubt (a test that al-runner refused may still kill it, R1570), still
@@ -40,6 +42,9 @@ each one, and [`ROADMAP.md`](ROADMAP.md) indexes them.
   - Exit code `8`: no test changed, or none that decides anything. Exit code `4`: every answer is "not known". A lost kill
     does not change the exit code.
   - `--max-changed-tests <n>` (default 100) refuses when more tests than that changed; a full run is the better answer then.
+- **al-runner v3: `LETHAL_V3_KILL_CHECK_ALONE=1`, off by default** (R1453). A kill is checked with its killing test alone first.
+  If that does not confirm it, the check with the tests before it follows as before, and twice when the test had passed alone. A run
+  with the setting and a run without it do not resume each other or lend each other verdicts.
 - **A reused verdict names the run that measured it** (R1550): `measuredIn` on a row that `--resume` took
   from an earlier run, with that run's id and start time, in the report and in the event stream. The section "SURVIVORS ON THE
   CHANGED LINES" says how many of the counted survivors were reused, and from which runs. They are counted as before.
@@ -62,6 +67,11 @@ each one, and [`ROADMAP.md`](ROADMAP.md) indexes them.
   without survivors could read as "the tests are fine".
 - **A caveat and a notice, `runtime-untested`, for an app whose `app.json` has a `runtime` below 17.0** (R584). LethAL is not tested with
   such apps. What is refused has not changed: a `runtime` below 14.0 on al-runner v3 with the serve-entries transport.
+- **al-runner v3 with `LETHAL_V3_REACH_PRUNE=on`: the report says which survivors no test was run against** (R1520). The switch stays off by
+  default. Without the mutant, no passing test of these mutants' test codeunits gets to the changed statement. They read `survived`, as
+  before, and count in the score and for `--fail-on-survivors`; the new field `ranNothing` marks them. The summary counts them, and
+  `lethal explain`, the list of survivors on the changed lines and the progress line say it in words. `--resume` finds them again instead
+  of carrying them.
 
 ### Changed
 
@@ -186,11 +196,20 @@ each one, and [`ROADMAP.md`](ROADMAP.md) indexes them.
 
 ### Fixed
 
+- **al-runner v3 with `LETHAL_V3_REACH_PRUNE=on` leaves no test out where LethAL's rule for `Sleep` applies** (R1607). The switch is off by
+  default. On such a build a mutant could read `survived` with the switch on and `error` without it. Each batch now says so with the new
+  warning `reach-prune-off`. No al-runner build that LethAL has gated needs that rule.
 - **al-runner v3: after a refused test, an answer that holds nothing to compare is no longer believed** (R1604). After some refusals LethAL
   keeps the al-runner process and compares the next answer with the baseline, to see that the process is still clean. When that answer held
   nothing to compare, for example one test run alone, it was believed all the same. Now LethAL starts a fresh process and asks again. Two
   cases are still read unchecked and only counted: an answer cut at a time limit, and a fresh process that met such a refusal while it
   warmed up. No wrong verdict is known. `serve-request-timed` and `serve-daemon-closed` have the new reason `kept-refusal-unproven`.
+- **al-runner v3: a thrown-away answer to a mutant's request no longer leaves a possibly unclean process in use** (R1609). After most refusals
+  LethAL starts a fresh al-runner process. It did not when the whole answer was thrown away and asked for again, because a test was missing in
+  it or an earlier refusal stood in it. No wrong verdict is known. The run's end line counts these. For a warm-up it only counts them.
+- **al-runner v3: a kill by BC's stale-record error counts again on a build that is known to raise it correctly** (R1201). Older al-runner
+  builds raise "some information on the page is not up-to-date" where BC does not, so LethAL reports such a failure as `error`. That stays
+  for every build whose gate record does not show the repair. On a build whose record shows it, the mutant now reads `killed`.
 - **On al-runner v3, one test that never ends no longer stops the whole run** (R1591). A default run ended before the first mutant, without
   a report. Now the test is left out after the baseline, the other tests of its codeunit run once more without it, and the run goes on.
   The warning `baseline-timeout-left-out` names the test and the limit; `--baseline-timeout-ms` raises the limit for a test that is only slow.

@@ -189,7 +189,8 @@ export function cdoCheckoutRefusal(c: {
  *  R1577 adds nine, DB to SA: `current` moved once with TC and TS red. Every default leg but K is here now, and
  *  K has a check of its own in the update script's `readReceipt`.
  *  CT (`--changed-tests`) is in from its first day: no unit test and no other leg runs that flag on a real al-runner.
- *  BT (R1591) too: no other leg has a baseline test that reaches the time limit under serve-entries. */
+ *  BT (R1591) too: no other leg has a baseline test that reaches the time limit under serve-entries.
+ *  KP (R1429) too: no other leg has a prefetch answer whose first entries stand after a kept refusal. */
 export const V3_GATE_LEGS = [
   "C",
   "S1",
@@ -211,6 +212,7 @@ export const V3_GATE_LEGS = [
   "WRE",
   "CT",
   "BT",
+  "KP",
   "D1",
   "D1c",
   "T",
@@ -223,6 +225,7 @@ export const V3_GATE_LEGS = [
   "TS",
   "SR",
   "SA",
+  "KA",
 ] as const;
 
 /** Rows by key; a key repeated (R193 twins) is not classified here, so it is refused upstream. */

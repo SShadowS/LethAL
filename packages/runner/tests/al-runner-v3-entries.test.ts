@@ -6621,6 +6621,32 @@ describe("R1004: the warm-up leaves out the tests the baseline refused by name",
     );
     expect(r.serve.daemons).toHaveLength(1); // re-sent on the daemon it proves
     expect(r.serve.closes).toEqual([]);
+    expect(r.b.entriesStats().warmupsDiscardedUnkept).toBe(0);
+  });
+
+  // The flagged warm-up misses A, and B is refused in it. Unflagged, both pass. The daemon stays: a stated limit.
+  // Red: no count in `sendWarmup`.
+  test("R1609: a warm-up thrown away with an unkept refusal in it is counted", async () => {
+    const SUITE_ABC = [ref("A"), ref("B"), ref("C")];
+    const not = (method: string, message: string) => ({
+      method,
+      status: "error" as const,
+      notRun: true,
+      message,
+    });
+    const rows: RowsFn = (m, cu, d, n, seen, ex) => {
+      if (cu !== CU) return allPass(m, cu, d, n, seen, ex);
+      const flagged = (ex ?? []).some((x) => x.toLowerCase() === `codeunit${CU}.c`) && n === 0;
+      const pass = (method: string) => ({ method, status: "pass" as const });
+      return flagged
+        ? [not("B", "NotRun: out-of-scope: InStream method on an unassigned Variant")]
+        : [pass("A"), pass("B"), not("C", REFUSAL)];
+    };
+    const r = asSource(await rig({ suite: SUITE_ABC, serve: { rows } }), "explicit");
+    await baseline(r.b, SUITE_ABC);
+    await r.b.prefetchMutants(plans(["M0001"], [ref("A")]));
+    expect(r.b.entriesStats().warmupsDiscardedUnkept).toBe(1);
+    expect(r.serve.daemons).toHaveLength(1);
   });
 
   // PR-741 (review: never empty against empty): with the refused test FIRST, the tail cut would leave nothing of the
@@ -12757,6 +12783,97 @@ describe("PR-20 (L4): a mutant entry stops after its last covering test", () => 
     // review 1: the live repeat of the (mutant, codeunit) entry is not counted again
     expect(stats(r)).toMatchObject({ l4MutantEntries: 1, l4WholeTests: 3, l4Excluded: 2 });
   });
+
+  // R1520: what the reach prune asks. Each answer is set beside the tests that the sent entry really runs.
+  describe("R1520: entryTestsOf, the tests that may run in a mutant's entry", () => {
+    const REFUSED_TEXT =
+      "NotRun: out-of-scope: the install baseline read resource active-mutant.txt";
+    /** A rig whose codeunit holds `order`, baseline run; a test named `R` is refused. */
+    const orderRig = async (order: readonly string[], opts: RigOpts = {}) => {
+      SUITE_METHODS[CU] = [...order];
+      const suite = order.map((m) => ref(m));
+      const rows = rowsIn(order, (_m, x) =>
+        x.method === "R"
+          ? { ...x, status: "error" as const, notRun: true, message: REFUSED_TEXT }
+          : x,
+      );
+      const r = await rig({ suite, ...opts, serve: { rows } });
+      await baseline(r.b, suite);
+      return r;
+    };
+    const saved = SUITE_METHODS[CU] ?? [];
+    afterEach(() => {
+      SUITE_METHODS[CU] = saved;
+    });
+    /** `entryTestsOf`'s answer, and the tests that the prefetched entry of M0001 runs. */
+    const both = async (order: readonly string[], covering: readonly string[]) => {
+      const r = await orderRig(order);
+      const may = r.b.entryTestsOf(CU, covering); // before any plan, as the prune asks
+      await r.b.prefetchMutants(
+        plans(
+          ["M0001"],
+          covering.map((m) => ref(m)),
+        ),
+      );
+      const sent = entriesOf(r, "M0001");
+      expect(sent).toHaveLength(1);
+      const out = new Set((sent[0]?.excludeTests as string[] | undefined) ?? []);
+      const runs = order.filter((m) => !out.has(`Codeunit${CU}.${m}`)).map((m) => m.toLowerCase());
+      return { may, runs };
+    };
+
+    test("the tests up to the last covering one, and they are what the entry runs", async () => {
+      expect(await both(ABC, ["A"])).toEqual({ may: ["a"], runs: ["a"] });
+      expect(await both(ABC, ["B"])).toEqual({ may: ["a", "b"], runs: ["a", "b"] });
+      expect(await both(ABC, ["C"])).toEqual({ may: ["a", "b", "c"], runs: ["a", "b", "c"] });
+    });
+
+    test("#8059: a tail test whose name starts a test that runs is named too", async () => {
+      expect(await both(["AB", "A", "C"], ["AB"])).toEqual({ may: ["ab", "a"], runs: ["ab", "a"] });
+    });
+
+    // Red: give `cutAfter` its usual base: the answer is then only `a`, and C, which runs alone under the mutant, is lost.
+    test("a refused test before a covering one is named, and so is the covering one, though the entry leaves both out", async () => {
+      expect(await both(["A", "R", "C"], ["C"])).toEqual({ may: ["a", "r", "c"], runs: ["a"] });
+    });
+
+    test("a refused test after the last covering one is not named", async () => {
+      expect(await both(["A", "R", "C"], ["A"])).toEqual({ may: ["a"], runs: ["a"] });
+    });
+
+    test("a listed test without a baseline row: no cut, and that test is named", async () => {
+      const r = await orderRig(ABC);
+      r.b.useDiscoveredTests([...SUITE_ABC, ref("Late")]);
+      expect(r.b.entryTestsOf(CU, ["A"])).toEqual(["a", "b", "c", "late"]);
+    });
+
+    test("a test the daemon ran that LethAL does not list is named", async () => {
+      const r = await orderRig(["X", "A", "B"]);
+      r.b.useDiscoveredTests([ref("A"), ref("B")]);
+      expect(r.b.entryTestsOf(CU, ["A"])).toEqual(["x", "a"]);
+    });
+
+    test("not known: a one-shot codeunit, a per-test codeunit, no baseline row, an older build", async () => {
+      const r = await orderRig(ABC);
+      expect(r.b.entryTestsOf(CU, ["A"])).toEqual(["a"]);
+      expect(r.b.entryTestsOf(CU2, ["C"])).toBeUndefined();
+      Object.assign(r.b, { oneShotCodeunits: new Set([CU]) });
+      expect(r.b.entryTestsOf(CU, ["A"])).toBeUndefined();
+      Object.assign(r.b, { oneShotCodeunits: new Set() });
+      Object.assign(r.b, { build: { version: "al-runner 3.0.0-alpha.15 (000000000)" } });
+      expect(r.b.entryTestsOf(CU, ["A"])).toBeUndefined();
+      // `isolation: "auto"` can move a codeunit to one call per test AFTER its whole baseline: the rows are still there.
+      const auto = await orderRig(ABC, { extra: { isolation: "auto" } });
+      expect(auto.b.entryTestsOf(CU, ["A"])).toEqual(["a"]);
+      auto.b.chooseIsolation(CU, "method");
+      expect(auto.b.entryTestsOf(CU, ["A"])).toBeUndefined();
+    });
+
+    test("the lanes' wrapper passes it on", async () => {
+      const r = await orderRig(ABC);
+      expect(splitBackend(r.b, r.b).entryTestsOf?.(CU, ["B"])).toEqual(["a", "b"]);
+    });
+  });
 });
 
 // PR-94: a prefetch or live request whose entries are all whole or a prefix cut sends `runSelectedOnly`, so the
@@ -13124,6 +13241,83 @@ describe("PR-94: runSelectedOnly on prefix-cut requests", () => {
       await r.b.prefetchMutants(plans(["M0001"], [ref("A"), ref("B"), ref("C")]));
       expect(r.b.entriesStats().unprovenFirst).toBe(1);
       expect(r.serve.daemons.length).toBe(2);
+    });
+  });
+
+  // Red: no `closeIfUnkept` before the scan gap's re-send (one daemon: the re-send is read from the one that held the refusal).
+  test("R1609: a discarded answer that held an unkept refusal closes its daemon", async () => {
+    await withABCD(async () => {
+      const suite = ABCD_NAMES.map((m) => ref(m));
+      const message = "NotRun: out-of-scope: InStream method on an unassigned Variant";
+      const all = rowsIn(ABCD_NAMES);
+      let sends = 0;
+      const r = await rig({
+        suite,
+        serve: {
+          // only the first answer under M0001 holds the refusal
+          rows: (m, cu, d, n) => {
+            const first = m === "M0001" && cu === CU && sends++ === 0;
+            return all(m, cu, d, n).map((x) =>
+              first && x.method === "A"
+                ? { ...x, status: "error" as const, notRun: true, message }
+                : x,
+            );
+          },
+          answer: (req, _n, lines) => dropBUnderFlag(req, lines),
+        },
+      });
+      const closes: [string, true | undefined][] = [];
+      r.b.setDaemonCloseSink((c) => {
+        if (c.phase === "prefetch") closes.push([c.reason, c.resent]);
+      });
+      await baseline(r.b, suite);
+      await r.b.prefetchMutants(plans(["M0001"], [ref("A"), ref("B"), ref("C")]));
+      expect(closes).toEqual([["refusal", true]]);
+      expect(r.b.entriesStats().discardedUnkept).toBe(1);
+      expect(r.serve.daemons.length).toBe(2);
+    });
+  });
+
+  // A is refused each time: in the answer that is thrown away for the gap, and in the re-send.
+  // Red: count a `resent` close toward the mutant's cap too (2, and the 9th run is capped), or count no refusal at all.
+  test("R1609: on a live request the refusal counts once toward the mutant's cap, which still trips after the ninth", async () => {
+    await withABCD(async () => {
+      const suite = ABCD_NAMES.map((m) => ref(m));
+      const message = "NotRun: out-of-scope: InStream method on an unassigned Variant";
+      const r = await rig({
+        suite,
+        serve: {
+          rows: rowsIn(ABCD_NAMES, (m, x) =>
+            m === "M0001" && x.method === "A"
+              ? { ...x, status: "error" as const, notRun: true, message }
+              : x,
+          ),
+          answer: (req, _n, lines) => dropBUnderFlag(req, lines),
+        },
+      });
+      const closes: [string, true | undefined][] = [];
+      r.b.setDaemonCloseSink((c) => {
+        if (c.phase === "live") closes.push([c.reason, c.resent]);
+      });
+      await baseline(r.b, suite);
+      r.b.prepareBatch(plans(["M0001"], [ref("A"), ref("B"), ref("C")]));
+      await r.b.activate("M0001");
+      expect((await r.b.run(ref("A"), OPTS)).outcome).toBe("error");
+      expect(closes).toEqual([
+        ["refusal", true],
+        ["refusal", undefined],
+      ]);
+      const churn = (r.b as unknown as { mutantChurn: Map<string, { refusals: number }> })
+        .mutantChurn;
+      expect(churn.get("M0001")?.refusals).toBe(1);
+      const capped = async () => {
+        await r.b.activate("M0001");
+        const v = await r.b.run(ref("A"), OPTS);
+        return (v.failureMessage ?? "").includes("al-runner-v3-mutant-churn-cap:");
+      };
+      for (let i = 2; i <= 9; i++) expect([i, await capped()]).toEqual([i, false]);
+      expect(churn.get("M0001")?.refusals).toBe(9);
+      expect(await capped()).toBe(true);
     });
   });
 

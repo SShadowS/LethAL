@@ -12,6 +12,7 @@ import {
   sameApp,
   serializeKey,
 } from "./selection";
+import { PRUNED_NOTE } from "./store";
 import type { MutantVerdict, MutantVerdictRow, RunnerKind, StoredReach } from "./store";
 
 /**
@@ -364,7 +365,7 @@ export function wasRecorded(index: ResumeIndex, m: MutantManifestEntry): boolean
 /**
  * The prior verdict for one of THIS run's mutants, or `undefined` if it must be executed. By key alone: the resumed run
  * measured the same app with the same LethAL, so a key names the same mutant in both (R391's rule 1, R1565).
- * One exception (R621): a stored `no-coverage` never carries; it is re-derived.
+ * One exception (R621, R1520): a verdict for which nothing ran never carries; it is re-derived (`isDerivedAgain`).
  */
 export function carriedVerdictFor(
   index: ResumeIndex,
@@ -387,8 +388,13 @@ export function carriedVerdictFor(
   // A mutant uncovered now reads no-coverage again (step 5 records it, unflagged); one covered now
   // is run. So fresh coverage is never overruled. This subsumes R318's narrower rule (a renamed split member's pre-R318
   // no-coverage); R318's snapshot guard is a separate rule and stays.
-  if (carried?.verdict === "no-coverage") return undefined;
+  if (carried !== undefined && isDerivedAgain(carried)) return undefined;
   return carried;
+}
+
+/** R621, R1520: nothing ran for this verdict, so a resume derives it again from its own coverage and reach. */
+export function isDerivedAgain(v: CarriedVerdict): boolean {
+  return v.verdict === "no-coverage" || v.failureNote?.startsWith(PRUNED_NOTE) === true;
 }
 
 /**
@@ -505,6 +511,8 @@ export interface SessionFingerprintInput {
   readonly v3CarryWalkOff?: true;
   /** PR-410: `LETHAL_V3_CARRY_SKIP=off`. Only when OFF, so every default digest is unchanged. */
   readonly v3CarrySkipOff?: true;
+  /** R1453: `LETHAL_V3_KILL_CHECK_ALONE=1`. Only when on, so every default digest is unchanged. */
+  readonly v3KillCheckAlone?: true;
   /** PR-472: bcdev's fixed test order, the default since R1412. Absent in a run with the kill ledger and on every other backend. */
   readonly killLedgerOff?: true;
   /** PR-466: `--tier-slowdown-stop`. Only when on, so every default digest is unchanged. */
@@ -611,6 +619,7 @@ export function sessionFingerprint(input: SessionFingerprintInput): string {
     ...(input.v3ReachPrune === true ? { v3ReachPrune: true } : {}), // PR-303
     ...(input.v3CarryWalkOff === true ? { v3CarryWalkOff: true } : {}), // PR-340
     ...(input.v3CarrySkipOff === true ? { v3CarrySkipOff: true } : {}), // PR-410
+    ...(input.v3KillCheckAlone === true ? { v3KillCheckAlone: true } : {}), // R1453
     ...(input.killLedgerOff === true ? { killLedgerOff: true } : {}), // PR-472
     ...(input.tierSlowdownStop === true ? { tierSlowdownStop: true } : {}), // PR-466
     ...(input.hybrid !== undefined ? { hybrid: input.hybrid } : {}), // PR-556

@@ -510,6 +510,29 @@ describe("record(): the rewrite keeps an existing note and spares a carried verd
     originalText: "x",
     mutatedText: "",
   });
+  // Red: write the field whatever the verdict became.
+  test("R1520: a survivor no test was run against that turns into an error no longer says so", () => {
+    for (const leftOut of [true, false]) {
+      const store = new ResultsStore(":memory:");
+      const runId = store.createRun({
+        testScope: [],
+        coverageMode: "procedure",
+        identityScheme: IDENTITY_SCHEME,
+        buildSymbols: [],
+        projectPath: "/p",
+        backend: "al-runner-v3",
+        appVersion: "1.0.0.0",
+      });
+      if (leftOut) setLeftOutReach(store, new Set(["setup mgt"]), true);
+      const outcomes: SessionOutcome[] = [];
+      const between = Array<undefined>(26).fill(undefined); // `killingTest` to `measuredRun`
+      const args = [store, runId, mutant("M1"), "survived", outcomes, 0, () => {}, ...between];
+      record(...([...args, true] as unknown as Parameters<typeof record>));
+      expect(outcomes.map((o) => [o.verdict, o.ranNothing])).toEqual([
+        leftOut ? ["error", undefined] : ["survived", true],
+      ]);
+    }
+  });
   const drive = (carried: boolean) => {
     const store = new ResultsStore(":memory:");
     const runId = store.createRun({

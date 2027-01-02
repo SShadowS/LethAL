@@ -157,8 +157,7 @@ export function createTimingFold(opts: { readonly now?: () => number } = {}): Ti
         case "mutant-scored":
           verdicts.set(`${e.batchIndex}/${e.mutant.mutantId}`, e.verdict);
           // PR-303: a pruned survivor ran nothing, so it is not a covered mutant of the per-mutant figure.
-          if (e.failureNote?.startsWith("pruned:") === true)
-            prunedKeys.add(`${e.batchIndex}/${e.mutant.mutantId}`);
+          if (e.ranNothing === true) prunedKeys.add(`${e.batchIndex}/${e.mutant.mutantId}`);
           // PR-108: a walk the 3rd-hang cap ended carries this note (the same text the orchestrator writes).
           // R1556: a skipped survivor's note tells of an older run's walk, not of one in this run.
           if (

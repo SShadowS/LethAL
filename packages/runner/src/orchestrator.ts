@@ -71,10 +71,13 @@ import {
   AlRunnerV3ServeFallbackWarmupError,
   CARRY_SKIP_ENV,
   CARRY_WALK_ENV,
+  KILL_CHECK_ALONE_ENV,
+  KILL_CHECK_INCOMPLETE,
   REACH_PRUNE_ENV,
   UNIT_ORDER_ENV,
   V3_SINGLEINSTANCE_NOTE,
   readCarrySkip,
+  readKillCheckAlone,
   refusedReachedNoteOf,
 } from "./al-runner-v3-backend";
 import {
@@ -82,6 +85,7 @@ import {
   type VerdictSwitchState,
   verdictSwitchTags,
 } from "./al-runner-v3-switches";
+import type { V3PrefetchSteps } from "./al-runner-v3-two-steps";
 import {
   type AppJsonPathChange,
   caseChangeText,
@@ -559,6 +563,7 @@ import {
   STRANDED_SKIP_NOTE,
   buildResumeIndex,
   carriedVerdictFor,
+  isDerivedAgain,
   recordedVerdictOf,
   sessionFingerprint,
   testDiscoveryMarker,
@@ -9121,7 +9126,14 @@ async function scoreBatch(scope: BatchScope, input: ScoreBatchInput): Promise<Sc
   // PR-303: the PRUNED plan map feeds everything that plans or runs; `perMutantTests` (the FULL map)
   // feeds everything that reports. Flag off: the same object, so nothing moves.
   let plannedTests: ReadonlyMap<string, readonly TestMethodRef[]> = perMutantTests;
-  if (scope.reachPrune === true) {
+  const pruneRefusal = scope.reachPrune === true ? backend.reachPruneRefusal?.() : undefined;
+  if (pruneRefusal !== undefined) {
+    emit({
+      type: "warning",
+      code: "reach-prune-off",
+      message: `[lethal] reach-prune-off: batch ${batchIdx}:${REACH_PRUNE_ENV}=on left no test out: ${pruneRefusal}`,
+    });
+  } else if (scope.reachPrune === true) {
     const pruned = new Map(perMutantTests);
     const isolates = backend.isolatesTests === true;
     let entriesLeftOut = 0;
@@ -9136,8 +9148,12 @@ async function scoreBatch(scope: BatchScope, input: ScoreBatchInput): Promise<Sc
         baselineReach,
         (cu) => backend.isolationOf?.(cu) ?? "test",
         tests,
+        (cu, covering) => backend.entryTestsOf?.(cu, covering),
       );
       if (kept.length === full.length) continue;
+      // R1520: a mutant with nothing to run is recorded before the carry walk, which can still find its kill.
+      if (kept.length === 0 && scope.carryWalk === true && backend.carryWalkApplies?.(full, m))
+        continue;
       pruned.set(m.mutantId, kept); // an empty list keeps its key: an absent key reads as uncovered
       entriesLeftOut += entryCount(full, isolates) - entryCount(kept, isolates);
       if (kept.length === 0) prunedSurvived += 1;
@@ -10048,6 +10064,7 @@ async function runSessionBody(
     [REACH_PRUNE_ENV]: reachPrune,
     [CARRY_WALK_ENV]: !carryWalk,
     [CARRY_SKIP_ENV]: !carrySkip,
+    [KILL_CHECK_ALONE_ENV]: readKillCheckAlone(),
   };
   reachTrace?.start();
   const caps = cfg.backend.capabilities();
@@ -10226,7 +10243,9 @@ async function runSessionBody(
     resolvedOperators !== undefined &&
     JSON.stringify(resolvedOperators) ===
       JSON.stringify(slimOperatorNames([...operatorTiers.keys()]));
-  if (cfg.changedTests !== undefined) refuseSettingsBeside(cfg, caps.kind);
+  // R1520: the prune too: an answer of `--changed-tests` has no place to say that no test was run.
+  if (cfg.changedTests !== undefined)
+    refuseSettingsBeside(cfg, caps.kind, reachPrune ? [`${REACH_PRUNE_ENV}=on`] : []);
   // PR-171: every refusal that needs only the flags and the v3 file, before the run is announced.
   const confirmPlan =
     cfg.confirm === undefined
@@ -11108,6 +11127,11 @@ async function runSessionBody(
   // PR-340: the carry-walk knob is in the digest only when OFF on al-runner-v3 (default on), so a walk-on
   // run keeps every digest; the same digest with the knob the other way names the store a change must refuse.
   const carryApplies = isLocalRunner(caps.kind);
+  // R1453: `LETHAL_V3_KILL_CHECK_ALONE`: in every digest of the run, and in its settings, only when on.
+  const killCheckAlone =
+    carryApplies && verdictSwitches[KILL_CHECK_ALONE_ENV]
+      ? { v3KillCheckAlone: true as const }
+      : {};
   // PR-347: `refusedCutTail` (PR-297) is on unless `false`; the key is in the digest only when on. A backend with no such
   // getter (every other backend) has `undefined` here and never gets the key or the cross-flag search.
   const cutTailOn = cfg.backend.refusedCutTail === true;
@@ -11122,6 +11146,7 @@ async function runSessionBody(
   ) =>
     sessionFingerprint({
       ...fingerprintBase,
+      ...killCheckAlone,
       ...(ledgerOff ? { killLedgerOff: true as const } : {}), // PR-472
       ...(slowdownStop ? { tierSlowdownStop: true as const } : {}), // PR-466
       ...(cutTail ? { v3RefusedCutTail: true as const } : {}), // PR-297
@@ -11159,6 +11184,7 @@ async function runSessionBody(
           ...(reachPrune ? { v3ReachPrune: true } : {}),
           ...(!carryWalk ? { v3CarryWalkOff: true } : {}),
           ...(!carrySkip ? { v3CarrySkipOff: true } : {}),
+          ...killCheckAlone,
           ...(ledgerOffOn ? { killLedgerOff: true } : {}),
         }
       : undefined;
@@ -11172,6 +11198,7 @@ async function runSessionBody(
     resolvedOperators === undefined
       ? sessionFingerprint({
           ...fingerprintBase,
+          ...killCheckAlone,
           ...(cutTailOn ? { v3RefusedCutTail: true as const } : {}),
           ...(reachPrune ? { v3ReachPrune: true as const } : {}),
           ...(carryApplies && !carryWalk ? { v3CarryWalkOff: true as const } : {}),
@@ -16016,8 +16043,11 @@ export function reachWhy(
  * with line evidence, the mode unchanged). Amendment 2: a test codeunit is dropped only when EVERY test of
  * it in `finalTests` (the run's whole list, not only the covering ones) is explicit false; one test that may
  * reach, or any test not measured green with lines (refused, cut, failed, missing row...), keeps the whole codeunit.
- * Limit: the backend's `refusedCut` reads the daemon's raw `baselineRows`, while this reads the orchestrator's final
- * test list, so a refusal of a method the discovery does not list would be unseen here; no route to that exists today.
+ * R1520: where the backend knows which tests may run in the entry (`entryTests`), only those are asked, so a test after the
+ * mutant's last covering one no longer keeps its codeunit. One of them that is not in `finalTests` does keep it. A mutant
+ * that would have nothing left to run goes by amendment 2 alone, so "nothing ran" always means that every test was asked.
+ * Limit: a test that al-runner ran but LethAL's list lacks is seen only among `entryTests`: after the last covering test, or
+ * where the backend does not know, it is unseen here. No route to such a test exists today, and it ran in no entry before.
  */
 export function pruneCodeunitsForReach(
   m: Pick<MutantManifestEntry, "reachGrain" | "reachLine" | "objectType" | "codeunitId">,
@@ -16025,19 +16055,43 @@ export function pruneCodeunitsForReach(
   baselineReach: BaselineReach | undefined,
   isolationOf: (codeunitId: number) => "test" | "method",
   finalTests: readonly TestMethodRef[],
+  entryTests: (
+    codeunitId: number,
+    covering: readonly string[],
+  ) => readonly string[] | undefined = () => undefined,
 ): readonly TestMethodRef[] {
   // Amendment 2: a codeunit is droppable only when EVERY test of it in the run's final list is explicit false.
   // `reachWhy` decides only a passing row with line evidence, so a refused, cut, failed, errored, skipped,
   // timed-out or unstable test, a missing row and a green test without lines all read undecided and keep it.
-  const inCovering = new Set(covering.map((r) => r.codeunitId));
-  const keep = new Set<number>();
-  for (const ref of finalTests) {
-    if (!inCovering.has(ref.codeunitId) || keep.has(ref.codeunitId)) continue;
-    if (reachWhy(m, [ref], baselineReach, isolationOf).reach?.guardReached !== false) {
-      keep.add(ref.codeunitId);
-    }
+  const misses = (ref: TestMethodRef): boolean =>
+    reachWhy(m, [ref], baselineReach, isolationOf).reach?.guardReached === false;
+  const left = new Set<number>();
+  /** The codeunits of `left` with a test that is no explicit miss: left out only because it cannot run in the entry. */
+  const byCut = new Set<number>();
+  for (const cu of new Set(covering.map((r) => r.codeunitId))) {
+    const mine = covering.filter((r) => r.codeunitId === cu);
+    if (!mine.every(misses)) continue; // first: it settles most codeunits without asking the backend
+    const listed = finalTests.filter((r) => r.codeunitId === cu);
+    const every = listed.every(misses);
+    const may = entryTests(
+      cu,
+      mine.map((r) => r.method),
+    );
+    const byName = new Map(listed.map((r) => [r.method.toLowerCase(), r]));
+    const out =
+      may === undefined
+        ? every
+        : may.length > 0 &&
+          may.every((name) => {
+            const ref = byName.get(name);
+            return ref !== undefined && misses(ref);
+          });
+    if (!out) continue;
+    left.add(cu);
+    if (!every) byCut.add(cu);
   }
-  return covering.filter((ref) => keep.has(ref.codeunitId));
+  const kept = covering.filter((r) => !left.has(r.codeunitId));
+  return kept.length > 0 ? kept : covering.filter((r) => byCut.has(r.codeunitId));
 }
 
 /** PR-303: a refused `LETHAL_V3_REACH_PRUNE`: a bad value, a backend it does not apply to, or a baseline it does not hold under. */
@@ -16532,7 +16586,7 @@ export function resumeCarryDecision(a: {
   if (carried === undefined) {
     // PR-505: a recorded verdict exists for this mutant, yet it is not carried: say why. Only R307's rule is left. (A
     // recorded `no-coverage` is never carried by design, R621, and is not counted.)
-    if (old === undefined || old.verdict === "no-coverage") return { kind: "rerun" };
+    if (old === undefined || isDerivedAgain(old)) return { kind: "rerun" };
     return {
       kind: "rerun",
       because: "carry-disabled (R307: shares a tuple with a site a run numbered no ordinal for)",
@@ -19333,6 +19387,8 @@ async function runMutantsOnBackend(args: RunMutantsArgs): Promise<void> {
           undefined, // costMs
           undefined, // prune
           startNamesOf(fullCovering, args.addedByStart?.get(m.mutantId)),
+          undefined, // measuredRun
+          true, // ranNothing
         );
       };
       if (args.sink === undefined) prunedSurvivor();
@@ -20607,7 +20663,11 @@ async function runMutantsOnBackend(args: RunMutantsArgs): Promise<void> {
               runnerDisagreementTest = qualifiedTestName(ref);
             }
             failureNote = `unstable test ${ref.method}: ${
-              aloneKill ? ALONE_UNSTABLE_NOTE : "fails at baseline confirmation"
+              aloneKill
+                ? ALONE_UNSTABLE_NOTE
+                : confirm.failureMessage?.startsWith(KILL_CHECK_INCOMPLETE) === true
+                  ? confirm.failureMessage
+                  : "fails at baseline confirmation"
             }${refusal !== undefined ? ` — ${refusal}` : ""}${
               disagreement !== undefined ? ` — ${disagreement}` : ""
             }`;
@@ -21507,8 +21567,8 @@ async function runMutantsParallel(
       knownHangs?: () => KnownHangs | undefined;
       /** PR-592: the split look-ahead in windows (`LETHAL_V3_LOOKAHEAD`; Infinity: no bound); absent: 1. */
       lookAheadWindows?: () => number;
-      /** R1453: the two-step send (`LETHAL_V3_PREFETCH_STEPS`), or undefined = off. Only a packed prefetch uses it. */
-      prefetchSteps?: () => 2 | "count" | undefined;
+      /** R1453: the send in steps (`LETHAL_V3_PREFETCH_STEPS`), or undefined = off. Only a packed prefetch uses it. */
+      prefetchSteps?: () => V3PrefetchSteps | undefined;
       /** PR-644: TEST-ONLY window cap a lane, in test methods (`LETHAL_V3_TEST_WINDOW_METHODS`); undefined: production. */
       testWindowMethods?: () => number | undefined;
       /** PR-241: the entries a unit's plans would send. */
@@ -22989,6 +23049,8 @@ export function record(
   // R1550: the run that measured a REUSED verdict, when known (`MutantOutcome.measuredIn`). Passed only by the resume
   // replay and the lending site. NOT `fromRunId`: that run can itself have reused the verdict.
   measuredRun?: number,
+  // R1520: `MutantOutcome.ranNothing`. Passed only by the reach prune's survivor; the store has it in the note.
+  ranNothing?: true,
   /** `undefined`: no row, because the mutant met the changed tests alone, and that is no verdict. */
 ): number | undefined {
   if (measuredRun !== undefined && carried !== true && verdict !== "known-survivor") {
@@ -23039,6 +23101,8 @@ export function record(
     // biome-ignore lint/style/noParameterAssign: see above
     cause = "left-out-test-reach";
   }
+  // After the rewrite above: an `error` says what was not measured, and is no survivor.
+  const nothing = ranNothing === true && verdict === "survived" ? { ranNothing } : {};
   const reproduced =
     reproduction !== undefined
       ? {
@@ -23118,6 +23182,7 @@ export function record(
     coveringTests,
     ...(coverageAttribution !== undefined ? { coverageAttribution } : {}),
     ...byStart,
+    ...nothing,
     ...(guardObserved !== undefined ? { guardObserved } : {}),
     ...(reach !== undefined
       ? { guardReached: reach.guardReached, reachedBy: reach.reachedBy }
@@ -23191,6 +23256,7 @@ export function record(
       coveringTests,
       ...(coverageAttribution !== undefined ? { coverageAttribution } : {}),
       ...byStart,
+      ...nothing,
       ...(guardObserved !== undefined ? { guardObserved } : {}),
       ...(reach !== undefined
         ? { guardReached: reach.guardReached, reachedBy: reach.reachedBy }

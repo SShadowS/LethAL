@@ -536,6 +536,17 @@ describe("PR-537: the fold", () => {
     expect(r.shapedRecheck).toMatchObject({ targets: 1, killed: 1, baselineTests: 2 });
   });
 
+  // Red: leave `ranNothing` in the row the recheck makes.
+  test("R1520: a survivor no test was run against, killed by the recheck, no longer says so; an untouched one does", () => {
+    const pruned = (id: string) =>
+      ({ ...scored(id, "survived", ["Pair Tests.First"]), ranNothing: true }) as RunEventInput;
+    const r = report([pruned("M1"), pruned("M2"), KILL("M1"), FINISHED(1)]);
+    const of = (id: string) => r.mutants.find((x) => x.mutantCode === id);
+    expect(of("M1")?.verdict).toBe("killed");
+    expect("ranNothing" in (of("M1") ?? {})).toBe(false);
+    expect(of("M2")?.ranNothing).toBe(true);
+  });
+
   // Red: work the doubt out for a killed row too.
   test("R1583: a recheck kills one of two survivors beside a red test: only the one left has a doubt", () => {
     const red = "Other Tests.Plain";

@@ -6,7 +6,7 @@ import {
   PREFETCH_STEPS_ENV,
   type V3StepRecord,
   readPrefetchSteps,
-  stepOneOf,
+  stepsOf,
   stepsSummary,
 } from "../src/al-runner-v3-two-steps";
 import type { TestMethodRef } from "../src/backend";
@@ -73,6 +73,13 @@ describe("R1453: the end line and its warning (test 9)", () => {
     ]);
     expect(stepsSummary(2, [record("sent")])).toEqual([expect.stringContaining("(0.0 %)")]);
   });
+  test("doubling: no line speaks of two steps", () => {
+    const lines = stepsSummary("doubling", [record("left-out", { live: 2, checksFailed: 1 })]);
+    expect(lines).toHaveLength(3);
+    expect(lines[0]).toContain("doubling (R1453): 1 mutants could go in steps, ");
+    expect(lines[0]).toContain("; the later steps were left out for 1 (5 test codeunits)");
+    expect(lines.filter((l) => /two steps|step 2/.test(l))).toEqual([]);
+  });
 });
 
 test("R1453: only one plain `fail` row, in an answer that stands, gets a batched kill pair", () => {
@@ -94,11 +101,25 @@ test("R1453: only one plain `fail` row, in an answer that stands, gets a batched
 describe("R1453: which codeunits are step 1 (test 8)", () => {
   const refs = (...cus: number[]): TestMethodRef[] =>
     cus.map((codeunitId, i) => ({ codeunitId, codeunitName: `CU${codeunitId}`, method: `T${i}` }));
-  const none: Parameters<typeof stepOneOf>[1] = { oneShot: () => false, perTest: () => false };
+  const none: Parameters<typeof stepsOf>[2] = { oneShot: () => false, perTest: () => false };
   const pick = (cus: number[], o: Partial<typeof none> = {}) => {
-    const s = stepOneOf(refs(...cus), { ...none, ...o });
-    return s === undefined ? "whole" : [...s];
+    const s = stepsOf(2, refs(...cus), { ...none, ...o });
+    return s === undefined ? "whole" : [...(s[0] ?? [])];
   };
+  // Red: start a later step one codeunit too far, or drop the last, short step.
+  test("doubling: 1, 1, 2, 4 ... codeunits, every one in one step, from two codeunits on", () => {
+    const steps = (n: number, o: Partial<typeof none> = {}) =>
+      stepsOf("doubling", refs(...Array.from({ length: n }, (_, i) => 20 - i)), {
+        ...none,
+        ...o,
+      })?.map((s) => [...s]);
+    expect([steps(0), steps(1)]).toEqual([undefined, undefined]);
+    expect(steps(2)).toEqual([[20], [19]]);
+    expect(steps(3)).toEqual([[20], [19], [18]]);
+    expect(steps(10)).toEqual([[20], [19], [18, 17], [16, 15, 14, 13], [12, 11]]);
+    expect(steps(3, { oneShot: (cu) => cu === 20 })).toEqual([[19], [18]]);
+    expect(steps(3, { perTest: (cu) => cu === 18 })).toBeUndefined();
+  });
   test("the first two codeunits of the walk's order, whatever their ids", () => {
     expect(pick([9, 7, 3, 1])).toEqual([9, 7]);
   });
@@ -192,8 +213,9 @@ describe("R1453: the walk's order reaches the backend beside `refs`", () => {
 });
 
 describe("R1453: LETHAL_V3_PREFETCH_STEPS", () => {
-  test("unset or empty: off; 2 and count: as named; anything else is refused by name", () => {
+  test("unset or empty: off; 2, doubling and count: as named; anything else is refused by name", () => {
     expect(readPrefetchSteps("")).toBeUndefined();
+    expect(readPrefetchSteps("doubling")).toBe("doubling");
     expect(readPrefetchSteps("2")).toBe(2);
     expect(readPrefetchSteps("count")).toBe("count");
     for (const bad of ["1", "3", "02", "on", "Count", " 2", "2 "])
