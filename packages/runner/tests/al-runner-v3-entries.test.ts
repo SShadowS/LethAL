@@ -16722,12 +16722,17 @@ describe("PR-119: cross-check samples beside the daemon", () => {
     // Red: leave a sample that was slow in the daemon to a fresh `serve` process.
     test("slow in the baseline's daemon: that sample is a one-shot too, whose duration may stand", () =>
       quiet(async () => {
-        const slow: RowsFn = (m, c, d, n) =>
-          c === at(1)
-            ? [{ method: "T", status: "fail", message: "Test exceeded 9s timeout." }]
-            : allPass(m, c, d, n);
-        const t = await freshSetup({ serve: { rows: slow }, oneShotRows: slow });
+        // Slow in the baseline's daemon alone: a fresh `serve` process would be fast, and would be taken.
+        const t = await freshSetup({
+          serve: {
+            answer: (q, _n, lines) =>
+              q.daemon === 0 && q.ids[0] === `plain:${cu(1)}.`
+                ? { lines: lines.map((l) => (l.type === "test" ? { ...l, durationMs: 9e6 } : l)) }
+                : undefined,
+          },
+        });
         await baseline(t.r.b, SUITE);
+        expect(t.rep().dropped).toBeUndefined();
         expect(t.r.b.baselineCrossChecks()).toEqual([
           { compiledTwice: [cu(1), cu(5)], secondRunOnly: [] },
         ]);
