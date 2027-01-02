@@ -221,6 +221,26 @@ describe("foldEvents — mandatory events, throwing rather than defaulting", () 
     expect(of({ type: "session-finished", elapsedMs: 10 })).not.toHaveProperty(
       "baselineCrossChecks",
     );
+    // R1606: what the samples with a second run only do not show. Red: leave the sentence out, or print it always.
+    const lineOf = (check: object) =>
+      renderConsole(
+        of({
+          type: "session-finished",
+          elapsedMs: 10,
+          baselineCrossChecks: [{ compiledTwice: ["Codeunit1"], secondRunOnly: [], ...check }],
+        }),
+      )
+        .split("\n")
+        .find((l) => l.startsWith("Baseline cross-check: "));
+    const unseen = (n: number) =>
+      `If one of those ${n} answers otherwise when al-runner stays running between requests (serve mode) than in a process of its own, this run has not noticed it (R1606).`;
+    const secondRunOnly = ["Codeunit2", "Codeunit3"];
+    expect(lineOf({ secondRunOnly })).toEndWith(
+      `2 other(s) with a second run only (LETHAL_V3_FRESH_SERVE_SAMPLES). ${unseen(2)}`,
+    );
+    expect(lineOf({})).toEndWith("(LETHAL_V3_FRESH_SERVE_SAMPLES).");
+    // The baseline that is used then comes from processes of their own.
+    expect(lineOf({ secondRunOnly, dropped: true })).not.toContain("serve mode");
   });
 
   test("accepts the quarantined path instead of baseline-batch-finished", () => {
