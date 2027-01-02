@@ -387,10 +387,10 @@ describe("PR-918 round 2: per-entry resources and the constant login-ids.txt", (
       ...e,
       resources: { ...e.resources, "login-ids.txt": "CENSUS" },
     }));
-    expect(() => assertEntriesWellFormed(tainted, "Codeunit79198.", true, true)).toThrow(
+    expect(() => assertEntriesWellFormed(tainted, "Codeunit79198.", true, new Set())).toThrow(
       /never reads the census/,
     );
-    expect(() => assertEntriesWellFormed(sent, "Codeunit79198.", true, true)).not.toThrow();
+    expect(() => assertEntriesWellFormed(sent, "Codeunit79198.", true, new Set())).not.toThrow();
   });
 
   test("login-ids.txt is constant after the census: a changed file refuses the next request by name; the set is written to every lane", async () => {

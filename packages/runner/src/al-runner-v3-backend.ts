@@ -13394,7 +13394,8 @@ export class AlRunnerV3Backend implements ExecutionBackend {
         test,
       },
     ];
-    assertEntriesWellFormed(entries, test, true, true); // the census entry is the group's one echo-shaped entry
+    // the census entry is the group's one echo-shaped entry; there is no login set before it has run
+    assertEntriesWellFormed(entries, test, true, new Set());
     await this.closeLane(lane, "probe");
     await writeFile(
       lane.resourcePathOf(SELECTOR_LOGIN_IDS_RESOURCE_NAME),
@@ -13470,7 +13471,7 @@ export class AlRunnerV3Backend implements ExecutionBackend {
             test,
             ...this.exactlyLeftOut(cu), // R1433
           }));
-          assertEntriesWellFormed(entries, "Codeunit0.", false, true);
+          assertEntriesWellFormed(entries, "Codeunit0.", false, this.loginSet ?? new Set());
           const before = loginStartsOf(daemon.server.stderrSoFar());
           await daemon.server.runEntries(
             { ...lane.requestBase(mode), entries },

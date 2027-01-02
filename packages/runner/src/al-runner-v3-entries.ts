@@ -418,7 +418,7 @@ export function encodeGroups(
       });
     }
   }
-  assertEntriesWellFormed(out, `Codeunit${echoCodeunit}.`, echo, loginReplay !== undefined);
+  assertEntriesWellFormed(out, `Codeunit${echoCodeunit}.`, echo, loginReplay?.set);
   return out;
 }
 
@@ -513,8 +513,12 @@ export function assertEntriesWellFormed(
   entries: readonly object[],
   echoTest: string,
   echo = true,
-  /** PR-918: the login-replay selector; a login-set id's override text sits in `start-mutant.txt`. */
-  loginReplay = false,
+  /**
+   * PR-918: the run's login set, with the login-replay selector; absent with the switch off. An id of the set sits in
+   * `start-mutant.txt`, any other in the body file. R1622: the selector drops an id in the wrong file, so its mutant would
+   * never be active and read as survived: such an entry is refused here, in both directions.
+   */
+  loginSet?: ReadonlySet<string>,
 ): void {
   const ids = new Set<string>();
   const closed = new Set<string>();
@@ -535,7 +539,7 @@ export function assertEntriesWellFormed(
     const prefix = bar < 0 ? id : id.slice(0, bar);
     const resources = e.resources as Record<string, unknown> | undefined;
     let override = resources?.[SELECTOR_RESOURCE_NAME];
-    if (loginReplay) {
+    if (loginSet !== undefined) {
       // PR-918: CENSUS never reaches a scoring entry, even as an entry's own override of login-ids.txt.
       if (resources?.[SELECTOR_LOGIN_IDS_RESOURCE_NAME] === SELECTOR_CENSUS_MARKER) {
         throw new AlRunnerV3EntriesEncodeError(
@@ -550,7 +554,16 @@ export function assertEntriesWellFormed(
             `entry ${id} names ${JSON.stringify(start)} in ${SELECTOR_START_RESOURCE_NAME} and ${JSON.stringify(override)} in ${SELECTOR_RESOURCE_NAME}`,
           );
         }
+        if (!loginSet.has(start)) {
+          throw new AlRunnerV3EntriesEncodeError(
+            `entry ${id} names ${JSON.stringify(start)} in ${SELECTOR_START_RESOURCE_NAME}, but it is not in the login set, so no guard would find it active (R1622)`,
+          );
+        }
         override = start;
+      } else if (typeof override === "string" && loginSet.has(override)) {
+        throw new AlRunnerV3EntriesEncodeError(
+          `entry ${id} names ${JSON.stringify(override)} in ${SELECTOR_RESOURCE_NAME}, but it is in the login set, so no guard would find it active (R1622)`,
+        );
       }
     }
     // R778 (A1): the id prefix is the group's KEY: the override itself, or the override, `#` and a

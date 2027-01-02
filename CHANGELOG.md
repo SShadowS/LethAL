@@ -79,6 +79,9 @@ each one, and [`ROADMAP.md`](ROADMAP.md) indexes them.
 
 ### Changed
 
+- **al-runner v3: with `"loginReplay": true`, asking "is this mutant on?" is much cheaper** (R1622). LethAL's selector looked each mutant up in a
+  list, every time; now it compares two texts. No verdict changes. The setting is still experimental and off by default, and
+  without it the instrumented app is what it was.
 - **al-runner v3: less is sent twice after a refused test** (R1429). When a mutant makes al-runner refuse a test in the middle of a large
   request, LethAL keeps the answers before it and asks again only for the rest. Before, it asked again for everything. No verdict changes.
   `serve-request-timed` has the new reason `after-refusal`.

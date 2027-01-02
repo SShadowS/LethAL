@@ -206,19 +206,42 @@ describe("PR-918 round 1: the echo and the entries check", () => {
   });
   const ECHO = "Codeunit79198.";
   const CU = "Codeunit79100.";
+  const SET = new Set(["M5"]);
   const startFile = (id: string) => ({ "active-mutant.txt": "NONE", "start-mutant.txt": id });
 
   test("a login-set id in start-mutant.txt is well formed with the switch on, and refused with it off", () => {
     const xs = [entry("M5|echo", startFile("M5"), ECHO), entry("M5|79100", startFile("M5"), CU)];
-    expect(() => assertEntriesWellFormed(xs, ECHO, true, true)).not.toThrow();
+    expect(() => assertEntriesWellFormed(xs, ECHO, true, SET)).not.toThrow();
     expect(() => assertEntriesWellFormed(xs, ECHO, true)).toThrow(/override/);
+  });
+
+  // R1622: the selector drops an id in the wrong file, so its mutant would read as survived. Red, one each: drop either refusal.
+  test("with the switch on, an id outside the login set in start-mutant.txt is refused", () => {
+    const xs = [entry("M7|echo", startFile("M7"), ECHO), entry("M7|79100", startFile("M7"), CU)];
+    expect(() => assertEntriesWellFormed(xs, ECHO, true, SET)).toThrow(
+      /names "M7" in start-mutant\.txt, but it is not in the login set/,
+    );
+  });
+
+  test("with the switch on, an id of the login set in active-mutant.txt is refused, start NONE or absent", () => {
+    for (const r of [
+      { "active-mutant.txt": "M5", "start-mutant.txt": "NONE" },
+      { "active-mutant.txt": "M5" },
+    ]) {
+      const xs = [entry("M5|echo", r, ECHO), entry("M5|79100", r, CU)];
+      expect(() => assertEntriesWellFormed(xs, ECHO, true, SET)).toThrow(
+        /names "M5" in active-mutant\.txt, but it is in the login set/,
+      );
+    }
   });
 
   test("with the switch on, an id named in both files, or in the wrong group, is refused", () => {
     const both = [entry("M5|echo", { "active-mutant.txt": "M5", "start-mutant.txt": "M5" }, ECHO)];
-    expect(() => assertEntriesWellFormed(both, ECHO, true, true)).toThrow(/start-mutant\.txt/);
+    expect(() => assertEntriesWellFormed(both, ECHO, true, SET)).toThrow(
+      /names "M5" in start-mutant\.txt and "M5" in active-mutant\.txt/,
+    );
     const wrong = [entry("M6|echo", startFile("M5"), ECHO)];
-    expect(() => assertEntriesWellFormed(wrong, ECHO, true, true)).toThrow(/does not belong/);
+    expect(() => assertEntriesWellFormed(wrong, ECHO, true, SET)).toThrow(/does not belong/);
   });
 
   test("with the switch on, a body id (start NONE or absent) is still well formed", () => {
@@ -227,7 +250,7 @@ describe("PR-918 round 1: the echo and the entries check", () => {
       { "active-mutant.txt": "M7" },
     ]) {
       const xs = [entry("M7|echo", r, ECHO), entry("M7|79100", r, CU)];
-      expect(() => assertEntriesWellFormed(xs, ECHO, true, true)).not.toThrow();
+      expect(() => assertEntriesWellFormed(xs, ECHO, true, SET)).not.toThrow();
     }
   });
 });
