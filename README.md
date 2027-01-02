@@ -213,6 +213,8 @@ card demo is in [examples/gift-card/README.md](examples/gift-card/README.md#run-
     `--workers 2` or more), and `"isolation": "test"` in the `alRunnerV3` section. Without packing it says so in one line
     and sends everything in one step. Under the default isolation `auto`, it splits nothing: a test codeunit that `auto`
     runs one test at a time is not split.
+  - **Finer steps:** `LETHAL_V3_PREFETCH_STEPS=doubling` sends 1, 1, 2, 4, 8 ... codeunits a step, by the same rules. It
+    also splits a mutant with only two or three covering codeunits. It is new, and not measured on a full run yet.
   - **What it gave:** on one large project, a full run with two steps and the last window's order was clearly shorter,
     with every verdict and every killing test unchanged. On a Microsoft app, two steps changed no verdict either.
   - **Why it is off by default** (the owner's ruling, 2026-12-17): under the default isolation `auto` it would change no

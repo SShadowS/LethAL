@@ -66,8 +66,16 @@ const generator = (seed: number) => {
   };
 };
 
-/** One random session in both modes. Every test covers every mutant, so the walk's order is by name and step 1 is A and B. */
-async function session(seed: number, density: number, killCheckAlone: boolean) {
+/**
+ * One random session in both modes. Every test covers every mutant, so the walk's order is by name and the steps go by it.
+ * Two steps: only a confirmed kill in A or B can leave the rest out. Doubling: one in any codeunit but the last step's.
+ */
+async function session(
+  seed: number,
+  density: number,
+  steps: 2 | "doubling",
+  killCheckAlone: boolean,
+) {
   const next = generator(seed * 7919);
   const count = 4 + Math.floor(next() * 3);
   const cus = Array.from({ length: count }, (_, i): TestCu => {
@@ -88,7 +96,7 @@ async function session(seed: number, density: number, killCheckAlone: boolean) {
   // in some sessions A or B also fails unmutated when a kill is checked, so no kill of its is confirmed
   const broken = next() < 0.2 ? cus[Math.floor(next() * 2)]?.name : undefined;
 
-  const run = async (prefetchSteps?: 2) => {
+  const run = async (prefetchSteps?: 2 | "doubling") => {
     const rig = await v3SessionRig({
       procedures: 9,
       lanes: 2,
@@ -102,14 +110,16 @@ async function session(seed: number, density: number, killCheckAlone: boolean) {
     return { rig, table: tableOf(await rig.run(), rig) };
   };
   const off = await run();
-  const on = await run(2);
+  const on = await run(steps);
   const ends = [...on.rig.b.prefetchStepRecords()].map(([id, s]) => ({
     m: on.rig.names.get(id) ?? id,
     end: s.end,
   }));
+  // 4 codeunits go as 1, 1, 2 and 5 or 6 as 1, 1, 2 and the rest, so the last step starts at the third or at the fifth
+  const beforeLast = steps === 2 || count === 4 ? 2 : 4;
   const confirmable = (m: string): boolean =>
     cus
-      .slice(0, 2)
+      .slice(0, beforeLast)
       .some((cu) => cu.name !== broken && cu.tests.some((t) => plan.get(`${m}|${t}`) === "kill"));
   return {
     off: off.table,
@@ -121,16 +131,19 @@ async function session(seed: number, density: number, killCheckAlone: boolean) {
 }
 
 // few odd answers, so that kills in step 1 count; then many, so that requests are cut again and again
-for (const [density, from, seeds, least, alone] of [
-  [0.12, 100, 4, 20, false],
-  [0.35, 200, 4, 20, false],
-  [0.35, 200, 4, 20, true], // the same seeds: the switch alone may not change how much is left out
+for (const [steps, density, from, seeds, least, alone] of [
+  [2, 0.12, 100, 4, 20, false],
+  [2, 0.35, 200, 4, 20, false],
+  [2, 0.35, 200, 4, 20, true], // the same seeds: the switch alone may not change how much is left out
+  ["doubling", 0.12, 300, 4, 20, false],
+  ["doubling", 0.35, 400, 4, 20, false],
+  ["doubling", 0.35, 400, 4, 20, true],
 ] as const)
-  test(`${seeds} random sessions, a share of ${density} of the answers is no plain pass: two steps${alone ? " with each kill checked alone" : ""} give today's table`, async () => {
+  test(`${seeds} random sessions, a share of ${density} of the answers is no plain pass: steps ${steps}${alone ? " with each kill checked alone" : ""} give today's table`, async () => {
     let sent = 0;
     let leftOut = 0;
     for (let seed = from; seed < from + seeds; seed++) {
-      const s = await session(seed, density, alone);
+      const s = await session(seed, density, steps, alone);
       expect({ seed, table: s.on }).toEqual({ seed, table: s.off });
       expect(s.off).toHaveLength(63);
       expect({ seed, unconfirmed: s.leftOut.filter((m) => !s.confirmable(m)) }).toEqual({

@@ -6,16 +6,17 @@
 import type { TestMethodRef } from "./backend";
 
 /**
- * `LETHAL_V3_PREFETCH_STEPS`, opt-in. `2`: two steps. `count`: today's requests, plus the count of what two steps would
- * have left out (the A/B's measuring tool, not in the help). Unset or empty: off.
+ * `LETHAL_V3_PREFETCH_STEPS`, opt-in. `2`: two steps. `doubling`: 1, 1, 2, 4, 8 ... codeunits a step, by the same rules.
+ * `count`: today's requests, plus the count of what two steps would have left out (the A/B's measuring tool, not in the
+ * help). Unset or empty: off.
  */
 export const PREFETCH_STEPS_ENV = "LETHAL_V3_PREFETCH_STEPS";
-export type V3PrefetchSteps = 2 | "count";
+export type V3PrefetchSteps = 2 | "doubling" | "count";
 
 export class AlRunnerV3PrefetchStepsRefusedError extends Error {
   constructor(value: string) {
     super(
-      `lethal-v3-prefetch-steps-refused: ${PREFETCH_STEPS_ENV} is "${value}"; use 2 to send a mutant's test codeunits in two steps, count to only count what that would leave out, or leave it unset (off)`,
+      `lethal-v3-prefetch-steps-refused: ${PREFETCH_STEPS_ENV} is "${value}"; use 2 to send a mutant's test codeunits in two steps, doubling for steps of 1, 1, 2, 4, 8 ... codeunits, count to only count what that would leave out, or leave it unset (off)`,
     );
     this.name = "AlRunnerV3PrefetchStepsRefusedError";
   }
@@ -26,7 +27,7 @@ export function readPrefetchSteps(
 ): V3PrefetchSteps | undefined {
   if (raw === undefined || raw === "") return undefined;
   if (raw === "2") return 2;
-  if (raw === "count") return "count";
+  if (raw === "doubling" || raw === "count") return raw;
   throw new AlRunnerV3PrefetchStepsRefusedError(raw);
 }
 
@@ -34,7 +35,8 @@ export function readPrefetchSteps(
 export const PREFETCH_STEPS_OUT_ENV = "LETHAL_V3_PREFETCH_STEPS_OUT";
 
 /**
- * What happened to a mutant that two steps could split, and the codeunits of its step 2 (`rest`).
+ * What happened to a mutant that two steps could split, and the codeunits of its step 2 (`rest`). Under `doubling` the
+ * `rest` of a `left-out` is what the steps not sent held, and of any other end everything after step 1.
  * `whole-at-start`: not split, because no prefetch of the batch had come back yet (R912). Which mutants these are can
  * differ from run to run, so a comparison of two runs leaves them out. Under `count`, `left-out` is what WOULD happen.
  */
@@ -67,7 +69,9 @@ export function stepsSummary(
   const leftOut = ended("left-out");
   const sum = (f: (r: V3StepRecord) => number): number => leftOut.reduce((n, r) => n + f(r), 0);
   const codeunits = sum((r) => r.rest.size);
-  const start = `[lethal] al-runner-v3-prefetch-steps: ${steps} (R1453): ${leftOut.length + ended("sent").length} mutants could go in two steps, ${ended("whole-at-start").length} more went whole because no prefetch had come back yet; step 2`;
+  const [names, rest] =
+    steps === "doubling" ? ["steps", "the later steps were"] : ["two steps", "step 2"];
+  const start = `[lethal] al-runner-v3-prefetch-steps: ${steps} (R1453): ${leftOut.length + ended("sent").length} mutants could go in ${names}, ${ended("whole-at-start").length} more went whole because no prefetch had come back yet; ${rest}`;
   if (steps === "count")
     return [`${start} would be left out for ${leftOut.length} (${codeunits} test codeunits).`];
   const live = sum((r) => r.live);
@@ -78,11 +82,11 @@ export function stepsSummary(
   ];
   if (share > LIVE_SHARE_LIMIT_PERCENT)
     lines.push(
-      `[lethal] al-runner-v3-prefetch-steps-live-share: ${share.toFixed(1)} % of the test codeunits that two steps left out ran live after all (limit ${LIVE_SHARE_LIMIT_PERCENT} %). This changes no verdict and you need to do nothing. Part of the time that two steps should save was lost.`,
+      `[lethal] al-runner-v3-prefetch-steps-live-share: ${share.toFixed(1)} % of the test codeunits that ${names} left out ran live after all (limit ${LIVE_SHARE_LIMIT_PERCENT} %). This changes no verdict and you need to do nothing. Part of the time that ${names} should save was lost.`,
     );
   if (unchecked.length > 0)
     lines.push(
-      `[lethal] al-runner-v3-prefetch-steps-check-failed: the check of a kill got no answer, in a test codeunit that two steps had left out: ${unchecked.map((r) => `${r.mutantId} (batch ${r.batch})`).join(", ")}. If the report has such a mutant as an error, a run without ${PREFETCH_STEPS_ENV} may have it as killed. No kill in the report is wrong because of this.`,
+      `[lethal] al-runner-v3-prefetch-steps-check-failed: the check of a kill got no answer, in a test codeunit that ${names} had left out: ${unchecked.map((r) => `${r.mutantId} (batch ${r.batch})`).join(", ")}. If the report has such a mutant as an error, a run without ${PREFETCH_STEPS_ENV} may have it as killed. No kill in the report is wrong because of this.`,
     );
   return lines;
 }
@@ -95,10 +99,12 @@ const SPLIT_FROM_CODEUNITS = 4;
 const STEP_ONE_CODEUNITS = 2;
 
 /**
- * Step 1's codeunits of a mutant, from its covering tests in the walk's order without kill counts; `undefined`: it goes
- * whole. Codeunit ids only: asking for a per-test call id would number it, and so change the requests.
+ * The codeunits of each step of a mutant, from its covering tests in the walk's order without kill counts; `undefined`: it
+ * goes whole. Codeunit ids only: asking for a per-test call id would number it, and so change the requests.
+ * `doubling` splits from 2 codeunits on, and each step holds as many as went before it: 1, 1, 2, 4, 8 ...
  */
-export function stepOneOf(
+export function stepsOf(
+  steps: V3PrefetchSteps,
   order: readonly TestMethodRef[],
   o: {
     /** R937: never in a prefetch, so it takes no place. */
@@ -106,8 +112,13 @@ export function stepOneOf(
     /** R857, R896: each of its tests is an entry of its own. */
     readonly perTest: (codeunit: number) => boolean;
   },
-): ReadonlySet<number> | undefined {
+): readonly ReadonlySet<number>[] | undefined {
   const cus = [...new Set(order.map((r) => r.codeunitId))].filter((cu) => !o.oneShot(cu));
-  if (cus.length < SPLIT_FROM_CODEUNITS || cus.some(o.perTest)) return undefined;
-  return new Set(cus.slice(0, STEP_ONE_CODEUNITS));
+  const from = steps === "doubling" ? 2 : SPLIT_FROM_CODEUNITS;
+  if (cus.length < from || cus.some(o.perTest)) return undefined;
+  if (steps !== "doubling")
+    return [new Set(cus.slice(0, STEP_ONE_CODEUNITS)), new Set(cus.slice(STEP_ONE_CODEUNITS))];
+  const out = [new Set(cus.slice(0, 1))];
+  for (let at = 1; at < cus.length; at *= 2) out.push(new Set(cus.slice(at, at * 2)));
+  return out;
 }

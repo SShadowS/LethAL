@@ -24,6 +24,8 @@ each one, and [`ROADMAP.md`](ROADMAP.md) indexes them.
 
 ### Added
 
+- **al-runner v3: `LETHAL_V3_PREFETCH_STEPS=doubling`, off by default** (R1453). A mutant's covering test codeunits go out in steps of
+  1, 1, 2, 4, 8 ..., and the later ones only if no earlier one killed it. The value `2` and a run without the setting send what they sent.
 - **`lethal run --changed-tests`: did an edit of the tests lose a kill?** On al-runner v3 only. It compares today's tests with
   those of the latest full run in `--db`, and measures only what the changed tests decide. The report's `changedTests` accounts
   for every kill of that run: lost, survived now but in doubt (a test that al-runner refused may still kill it, R1570), still

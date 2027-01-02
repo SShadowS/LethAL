@@ -1417,6 +1417,7 @@ export const REFUSED_SUBJECT: Readonly<Record<string, string>> = {
   "TC-alone": TC_NOT_RUN_TEST,
   "TS-off": "Steps B Tests.B4_Refused",
   "TS-2": "Steps B Tests.B4_Refused",
+  "TS-doubling": "Steps B Tests.B4_Refused",
   [V3_SA_LEG]: SA_STOPPED_TEST, // R1530: refused because of an EARLIER test, so its replacement must be too
   ...Object.fromEntries(CT_SESSIONS.map((s) => [s, CT_REFUSED_TEST])),
 };
@@ -1615,7 +1616,7 @@ export function v3DefaultLegs(o: { readonly cdo: boolean; readonly tables: boole
     V3_RC_LEG, // PR-144: the withheld-kill recheck
     V3_TC_LEG, // PR-347: the refused-cut tail, off / default / alone
     V3_SR_LEG, // PR-537: the shaped-survivor recheck under `auto`
-    V3_TS_LEG, // PR-906: the two-step send, unset and `2`
+    V3_TS_LEG, // PR-906: the send in steps, unset, `2` and `doubling`
     V3_SA_LEG, // R1530: a stopped test runs once alone and marks by statement
     V3_KA_LEG, // R1453: a kill is checked with its killing test alone first
     V3_CT_LEG, // `--changed-tests`, after an edit of the tests and one of the app

@@ -720,25 +720,31 @@ Each has 7 mutants and one test, and no test takes the branch above 10.
   The two that are left take 23.2 s and the whole leg 63 s (abe2b5f13, PASS, 2026-12-31, edge-aebcadde0): 1 fresh probe and 2 reads.
 - **Red check** (2026-12-29, the rule taken out by hand; the leg failed by name): the recheck without the carried rows (R1505): `SR-resume` read 4 `survived (carried)`, 0 targets.
 
-### Leg TS: the two-step send (PR-906, R1453)
+### Leg TS: the send in steps (PR-906, R1453)
 
 Pre-committed here and in `itest/v3-two-steps-leg.ts` before its first run; the design is `docs/superpowers/specs/2026-12-16-pr906-two-step-send.md`. It is a default itest
 leg, after SR, and in `V3_GATE_LEGS` since R1577. It has no baseline file: its table pins every row.
 
 - **What it proves:** with `LETHAL_V3_PREFETCH_STEPS=2` a mutant's first two test codeunits go first, and the rest is sent only if they gave no confirmed kill. The result must
   equal today's. A verdict alone proves nothing here, because a wrongly left-out codeunit is asked for live. So the leg also pins what was left out, sent and asked for live.
+  With `doubling` the steps hold 1, 1 and 2 codeunits, by the same rules.
 - **No fixture:** the leg WRITES an invented app (`TS_FILES`, ids 76300-76399) into its scratch folder, as SR does. Four test codeunits, A to D, cover each procedure that can go in two steps.
-  The walk takes the test that covers the fewest procedures first, then goes by name. So `C4_CThenA`, `D3_KilledByD` and `D4_FormatLength` also call all six procedures, and step 1 is A and B.
+  The walk takes the test that covers the fewest procedures first, then goes by name. So `B3_KilledByB`, `C4_CThenA`, `D3_KilledByD` and `D4_FormatLength` also call all seven procedures, and step 1 is A and B.
   The exception is `EndIt`: A, C, D and a fifth codeunit, E, cover it, and step 1 is D and E. B does not cover it, because a carry walk runs whole codeunits, and B's refused test would fail the walk.
-- **Two sessions** on the same build, serve-entries, two workers, packs of at most 8 entries: `TS-off` (the switch unset) and `TS-2`. Only packed requests go in two steps, and one worker does not pack.
+- **Three sessions** on the same build, serve-entries, two workers, packs of at most 8 entries: `TS-off` (the switch unset), `TS-2` and `TS-doubling`. Only packed requests go in two steps, and one worker does not pack.
   No figure depends on whether the second lane starts in time: the first two procedures have one covering codeunit and are never split, so a prefetch has always come back before the first mutant that can be.
-- **The 31 mutants, 23 killed and 8 survived, equal in both sessions.** 18 can go in two steps: step 2 is left out for 4 and sent for 14, and 2 codeunits run live.
+- **The 33 mutants, 25 killed and 8 survived, equal in the three sessions.** 20 can go in steps, with either value: the later steps are left out for 6 and sent for 14, and 2 codeunits run live.
+- **What tells the two values apart** is the number of later codeunits in a mutant's step record. With `2` it is 2 for all 20. With `doubling` it is 3, or 2 for `KilledByB`, whose kill comes with the second step.
+- **Pre-commitment of 2027-01-01 for the finer steps, written before any run of the changed leg** (R1453): the session `TS-doubling`, the procedure `KilledByB` and the test `B3_KilledByB` are new. So the table goes from 31 mutants
+  (23 killed, 4 left out) to 33 (25 killed, 6 left out). Every older row keeps its verdict, its killing test and its record. `TS-doubling` has TS-2's warning set and TS-2's count of flagged tests, 1. The new test is not
+  flagged. No other leg moves.
 - **On a real project (the A/B of 2026-12-17, not part of this gate):** no verdict differed between the switch at `2` and at `count`. On 2,073 mutants 29.4 % fewer test entries were sent, and on 395 mutants that only lose, nothing was left out. The figures are in the spec's section 7a.
 
-| Procedure | Mutants | Result | Step 2 under `2` |
+| Procedure | Mutants | Result | The later steps, with `2` and with `doubling` |
 |---|---|---|---|
 | `FillOne`, `FillTwo` | 8 | killed by `A3_Fillers` | never split |
 | `KilledByA` | 2 | killed by `A4_KilledByA` | left out, 0 live |
+| `KilledByB` | 2 | killed by `B3_KilledByB`, which comes with the second step of `doubling` | left out, 0 live |
 | `KilledByD` | 2 | killed by `D3_KilledByD` | sent |
 | `KilledByNone` | 2 | survived | sent |
 | `FormatLength`, empty body and `exit(0)` | 2 | survived (the value is 0 anyway) | sent |
@@ -752,8 +758,8 @@ leg, after SR, and in `V3_GATE_LEGS` since R1577. It has no baseline file: its t
 | `IsSet`, the negated return | 1 | killed by `C3_ModeIsOff` | never split |
 
 - **The leg fails by name** (`judgeTwoStepsLeg`) on a missing or extra mutant, on any verdict or killing test, and on any step record that differs: whole, sent, left out, live, sent again, failed
-  kill checks. `TS-off` must have no record at all. Then `TS-2` is compared with `TS-off` per mutant, texts included.
-- **Warning set** (predicted, then observed), the same for both: `[al-runner-v3-baseline-refused-cut, al-runner-v3-lanes-started, al-runner-v3-refused-cut-tail, alone-confirm]`.
+  kill checks, later codeunits. `TS-off` must have no record at all. Then `TS-2` and `TS-doubling` are each compared with `TS-off` per mutant, texts included.
+- **Warning set** (predicted, then observed for `TS-off` and `TS-2`), the same for all three: `[al-runner-v3-baseline-refused-cut, al-runner-v3-lanes-started, al-runner-v3-refused-cut-tail, alone-confirm]`.
 - **Amendment of 2026-12-17, before any mutant of the leg was scored:** `al-runner-v3-test-data-off` is out of the warning sets of `TS-off` and `TS-2`. The first run (cd631d6f8, edge-c45721d7d) stopped `TS-off`
   after its baseline and scored no mutant. The app's manifests named a `platform`, taken over from leg SR. With it al-runner says that test data is off, because the gate never downloads demo data, and LethAL then
   stops if any baseline test did not pass (R904). `B4_RefusedFormat` (`B4_Refused` since R1522) is refused on purpose. Run directly in al-runner, the same app gives the note with `platform` and not without it, and the same result for each of
