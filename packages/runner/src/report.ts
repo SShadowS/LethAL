@@ -1336,10 +1336,10 @@ export const CAVEAT_INTERPRETATIONS: Record<Caveat, Interpretation> = {
       "baseline tests that al-runner flagged, passed or not, among them every one that called .NET. It can be long, because al-runner " +
       "flags tests for other reasons too. With `nearestDotnet.exact` it holds only the tests that used that version, in a .NET call " +
       "or a report render. When the list is absent, it is not known which tests it concerns: al-runner first said it " +
-      "after a baseline, so .NET was called under a mutant, or the baseline is of an earlier run. A verdict that rests on a test that calls .NET is not proven for the real build.",
+      "after a baseline, so .NET was called under a mutant, or the baseline is of an earlier run. A verdict that rests on a test that uses that version is not proven for the real build.",
     entailedNegative:
       "Not a claim that any test behaves differently on the real build. A baseline test that is not in the list did not " +
-      "call .NET there. What a test calls only under a mutant is not recorded per test, and a call from setup code flags no test.",
+      "use that version there, unless the run stopped it before al-runner answered. What a test calls only under a mutant is not recorded per test, and a call from setup code flags no test.",
     basis: "R1590",
   },
 };
@@ -5581,7 +5581,7 @@ export function renderConsole(r: SessionReport, reportPath?: string): string {
     );
   else if (r.nearestDotnet !== undefined)
     lines.push(
-      `al-runner runs .NET calls with the closest known .NET version in this run (.NET ${r.nearestDotnet.dotnet}, from BC ${r.nearestDotnet.usedBuild}). No baseline test used it; .NET calls from setup code are not counted (R1590).`,
+      `al-runner runs .NET calls with the closest known .NET version in this run (.NET ${r.nearestDotnet.dotnet}, from BC ${r.nearestDotnet.usedBuild}). ${r.nearestDotnet.exact === true ? "No baseline test used it" : "No test is flagged"}; .NET calls from setup code are not counted (R1590).`,
     );
   // R844: the `error` rows are outside the score; say how far it could move had they run.
   // N is `counts.errors`, which already holds the deadline-exceeded and unstable rows, exactly the

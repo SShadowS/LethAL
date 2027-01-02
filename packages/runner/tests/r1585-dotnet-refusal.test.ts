@@ -98,18 +98,20 @@ describe("R1590: the line of edge 4b95b2943 that names the nearest known .NET ve
     expect(unknown).toContain("How many tests call .NET is not known in this run");
     expect(unknown).not.toContain("At most");
     const exact = nearestDotnetWarning({ ...nearest, flaggedTests: ["C.a"], exact: true });
-    expect(exact).toContain("1 baseline test(s) called .NET or rendered a report.");
+    expect(exact).toContain("1 baseline test(s) used that .NET version, in a .NET call");
     expect(exact).not.toContain("At most");
     expect(exact).not.toContain("other reasons");
   });
 
   // Red: exact as soon as one flagged test has its reasons, or read an empty list of reasons as none given.
   test("R1601: the list is exact only when every flagged test came with its reasons", () => {
-    const dotnet = { test: "C.net", flagged: true, assumptions: ["x", DOTNET_ASSUMPTION] } as const;
-    const other = { test: "C.other", flagged: true, assumptions: ["x"] } as const;
-    const none = { test: "C.none", flagged: true, assumptions: [] } as const;
-    const old = { test: "C.old", flagged: true } as const;
-    const clean = { test: "C.clean" } as const;
+    const row = { outcome: "pass", flagged: true } as const;
+    const dotnet = { ...row, test: "C.net", assumptions: ["x", DOTNET_ASSUMPTION] };
+    const other = { ...row, test: "C.other", assumptions: ["x"] };
+    const none = { ...row, test: "C.none", assumptions: [] };
+    const old = { ...row, test: "C.old" };
+    const clean = { test: "C.clean", outcome: "pass" } as const;
+    const stopped = { test: "C.stopped", outcome: "deadline-exceeded" } as const;
     expect(dotnetTestsOf([clean, dotnet, other, none])).toEqual({
       flaggedTests: ["C.net"],
       exact: true,
@@ -118,6 +120,11 @@ describe("R1590: the line of edge 4b95b2943 that names the nearest known .NET ve
       flaggedTests: ["C.net", "C.other", "C.old"],
     });
     expect(dotnetTestsOf([clean])).toEqual({ flaggedTests: [], exact: true });
+    // Red: do not look at the outcome. LethAL stopped this test before al-runner gave a row, so it may have called .NET.
+    expect(dotnetTestsOf([clean, stopped])).toEqual({ flaggedTests: [] });
+    expect(dotnetTestsOf([dotnet, other, stopped])).toEqual({
+      flaggedTests: ["C.net", "C.other"],
+    });
   });
 
   // Red: take the mark of one note. The joined list then holds tests flagged for other reasons, and says it does not.

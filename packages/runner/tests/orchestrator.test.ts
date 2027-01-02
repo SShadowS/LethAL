@@ -4228,8 +4228,8 @@ describe("runSession — Task 6 unsupported-baseline qualification (spec §9)", 
       const used = await measure(new NearestBackend({ flagged: true, assumptions }));
       expect(used.nearest).toEqual({ ...GREEN, exact: true });
       expect(used.caveat).toBe(true);
-      expect(used.warnings[0]).toContain("1 baseline test(s) called .NET or rendered a report.");
-      expect(used.lines[0]).toStartWith("1 baseline test(s) called .NET or rendered a report;");
+      expect(used.warnings[0]).toContain("1 baseline test(s) used that .NET version");
+      expect(used.lines[0]).toStartWith("1 baseline test(s) used that .NET version");
       const failed = { outcome: "fail", failureMessage: "no such type" } as const;
       const red = await measure(new NearestBackend({ flagged: true, assumptions, ...failed }));
       expect(red.nearest).toEqual({ ...GREEN, exact: true });

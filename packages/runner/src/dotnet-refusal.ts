@@ -3,6 +3,7 @@
 // with the text quoted, never silence.
 import { compareCodeUnits } from "@lethal/schemata";
 import { V3_NOT_RUN_SUFFIX } from "./al-runner-v3-backend";
+import type { TestVerdict } from "./backend";
 
 /**
  * - `offline`: the file with the .NET version of the run's BC build is not in al-runner's cache, and downloads are off.
@@ -59,17 +60,19 @@ export type NearestDotnetNote = NearestDotnet & {
 /** R1601: al-runner's id (from edge 29195bb39) for a test that used the .NET version of another build. */
 export const DOTNET_ASSUMPTION = "dotnet-version-inherits-nearest-measured";
 
-/** The list for a baseline. Exact only when every flagged test came with its reasons: older builds give none. */
+/**
+ * The list for a baseline. Exact only when every flagged test came with its reasons (older builds give none), and no test was
+ * stopped by LethAL's own deadline: al-runner gave no row for that one, so nobody knows whether it called .NET.
+ */
 export function dotnetTestsOf(
-  baseline: readonly {
+  baseline: readonly (Pick<TestVerdict, "outcome" | "flagged" | "assumptions"> & {
     readonly test: string;
-    readonly flagged?: true;
-    readonly assumptions?: readonly string[];
-  }[],
+  })[],
 ): Pick<NearestDotnetNote, "flaggedTests" | "exact"> {
   const flagged = baseline.filter((b) => b.flagged === true);
   const names = (of: typeof flagged) => of.map((b) => b.test);
-  return flagged.every((b) => b.assumptions !== undefined)
+  return flagged.every((b) => b.assumptions !== undefined) &&
+    baseline.every((b) => b.outcome !== "deadline-exceeded")
     ? {
         flaggedTests: names(flagged.filter((b) => b.assumptions?.includes(DOTNET_ASSUMPTION))),
         exact: true,
@@ -181,7 +184,7 @@ export function nearestDotnetLine(n: NearestDotnet): string {
 export function nearestDotnetReach({ flaggedTests, exact }: NearestDotnetNote): string {
   if (flaggedTests === undefined) return "How many tests call .NET is not known in this run";
   return exact === true
-    ? `${flaggedTests.length} baseline test(s) called .NET or rendered a report`
+    ? `${flaggedTests.length} baseline test(s) used that .NET version, in a .NET call or a report render`
     : `At most ${flaggedTests.length} baseline test(s), among them every one that called .NET`;
 }
 
@@ -191,7 +194,7 @@ export function nearestDotnetWarning(n: NearestDotnetNote): string {
     n.flaggedTests === undefined
       ? "al-runner first said it after a baseline, so .NET was called under a mutant, or the baseline is of another run."
       : `${n.exact === true ? "" : "al-runner marks tests for other reasons too, so the number can be high. "}The report has the final list (\`nearestDotnet.flaggedTests\`).`;
-  return `[lethal] al-runner-v3-nearest-dotnet: ${nearestDotnetText(n)}. ${nearestDotnetReach(n)}. ${names} A verdict that rests on a test that calls .NET is not proven for BC ${n.build} (R1590).`;
+  return `[lethal] al-runner-v3-nearest-dotnet: ${nearestDotnetText(n)}. ${nearestDotnetReach(n)}. ${names} A verdict that rests on a test that uses that .NET version is not proven for BC ${n.build} (R1590).`;
 }
 
 /** The warning after a baseline in which al-runner refused tests for .NET. */

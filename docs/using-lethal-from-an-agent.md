@@ -313,7 +313,8 @@ otherwise at the first .NET call, which can also be in setup code that runs befo
   `al-runner-v3-nearest-dotnet`. The list holds the flagged tests, passed or not. It is an upper limit, because al-runner
   flags tests for other reasons too. A baseline test that is not in the list did not call .NET there.
 - **With `nearestDotnet.exact` (R1601):** the list holds only the tests that used that .NET version, in a .NET call or a report render.
-  al-runner gives the reasons for that from edge 29195bb39 on. A run that uses results of an older build's run stays without it.
+  al-runner gives the reasons for that from edge 29195bb39 on. Without them the list is exact only when no baseline test is flagged.
+  When LethAL's own deadline stopped a baseline test before al-runner answered, the list is not exact.
 - **When a listed test failed at baseline:** the .NET version can be the reason. Such a test judges no mutant.
 - **When `flaggedTests` is absent:** al-runner first said it after a baseline. So .NET was called under a mutant, or the baseline is of
   an earlier run. Then it is not known which tests it concerns.
