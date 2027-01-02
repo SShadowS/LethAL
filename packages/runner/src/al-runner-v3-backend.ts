@@ -6358,7 +6358,7 @@ export class AlRunnerV3Backend implements ExecutionBackend {
     }
     this.notify(
       "al-runner-v3-isolate-tests",
-      `[lethal] al-runner-v3-isolate-tests: every test of this run ran alone (${this.cfg.isolateTests === true ? "--isolate-tests" : '"alRunnerV3.isolation": "method"'}): one request per test at the baseline and one entry per test after it. Its verdicts are not comparable with a default run: a resume between the two is refused (R857).`,
+      `[lethal] al-runner-v3-isolate-tests: every test of this run ran alone (${this.cfg.isolateTests === true ? "--isolate-tests" : '"alRunnerV3.isolation": "method"'}): one request or one process per test at the baseline, and one entry per test after it. Its verdicts are not comparable with a default run: a resume between the two is refused (R857).`,
     );
   }
 
@@ -15442,7 +15442,7 @@ export class AlRunnerV3Backend implements ExecutionBackend {
       this.refusedCutSaid.add(cu);
       this.notify(
         "al-runner-v3-baseline-refused-cut",
-        `[lethal] al-runner-v3-baseline-refused-cut: codeunit ${cu}'s baseline refused ${cut.test} ("${cut.text.slice(0, 200)}"), a refusal the daemon does not keep, so a mutant entry of codeunit ${cu} sent with runSelectedOnly leaves out ${cut.names.length} test(s) from it on. One that passed alone at the end of the baseline runs alone under the mutant (PR-297); a mutant covered by any other of them is error, never survived, unless another test kills it (PR-250)`,
+        `[lethal] al-runner-v3-baseline-refused-cut: codeunit ${cu}'s baseline refused ${cut.test} ("${cut.text.slice(0, 200)}"), a refusal the daemon does not keep, so a mutant entry of codeunit ${cu} sent with runSelectedOnly leaves out ${cut.names.length} test(s) from it on. One that passed alone at the end of the baseline runs alone under the mutant (PR-297). One that passed in the baseline but not alone counts as an error: a mutant it covers is never survived, and is killed only if another test kills it. One that did not pass in the baseline judges no mutant (PR-250)`,
       );
     }
   }

@@ -37,7 +37,7 @@ export function loginStartsOf(
 }
 
 export const censusOkText = (ids: readonly string[], ms: number): string =>
-  `[lethal] ${LOGIN_CENSUS_CODE}: ${ids.length} login id(s) in ${ms} ms: ${ids.length === 0 ? "none (the census ran and parsed: no login asked a mutation id)" : ids.join(",")}; login-ids.txt is now fixed for this batch (PR-918)`;
+  `[lethal] ${LOGIN_CENSUS_CODE}: ${ids.length} login id(s) in ${ms} ms: ${ids.length === 0 ? "none (the census ran and parsed: no login asked a mutation id)" : ids.join(",")}; the set of login ids is now fixed for this batch (PR-918)`;
 
 export const censusFailedText = (why: string, ms: number): string =>
   `[lethal] ${LOGIN_CENSUS_FAILED_CODE}: ${why} (after ${ms} ms); login replay is OFF for this batch: its daemons start with ALRUNNER_LOGIN_REPLAY=0 and every id is a body id (PR-918)`;
