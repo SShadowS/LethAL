@@ -9587,7 +9587,15 @@ describe("runSession — R734: isolate the breaking mutants, score the rest", ()
       },
     );
     const store = new ResultsStore(":memory:");
-    const report = await runSession({ backend, store, ...dirs, selectorIds });
+    const events: RunEvent[] = [];
+    const emit = [(e: RunEvent) => events.push(e)];
+    const report = await runSession({ backend, store, ...dirs, selectorIds, emit });
+    // R1617. Red: print counts of 0 here too.
+    const [result, ...more] = events.flatMap((e) =>
+      e.type === "warning" && e.code === "compile-isolation-result" ? [e.message] : [],
+    );
+    expect(more).toEqual([]);
+    expect(result).toContain("it found no mutant to blame, so none was taken out");
     expect(sizes).toContain(0);
     expect(report.mutants.length).toBeGreaterThan(0);
     expect(report.mutants.every((m) => m.verdict === "error")).toBe(true);

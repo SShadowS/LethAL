@@ -200,6 +200,18 @@ each one, and [`ROADMAP.md`](ROADMAP.md) indexes them.
 
 ### Fixed
 
+- **The numbers in a report and on the console were compared with the rows they count, and the wrong ones are corrected** (R1617). No
+  verdict and no score was wrong, and none changes:
+  - **A resumed run that lost a batch** (a lost lease, for example) still counted that batch's rows as carried from the older run.
+    `resumedFrom.carriedThenLost` now says how many carried verdicts were lost.
+  - **`unplaceableMutants` holds only mutants that read `no-coverage`.** It also named some that ended as an `error`.
+  - **An equivalence mark is not contradicted by an `error`.** Nothing was measured, so the mark is listed in the new
+    `readerMarkedEquivalent.notJudged` with the reason. Keep such a mark.
+  - **The score line adds up.** `deadline-exceeded` stood beside `error` and was also counted in it. Now every cause of an error stands in
+    its bracket, also the ones that were never printed there, and the errors without a cause as `no cause named`.
+  - **Warnings and timing lines.** `resume-reusing-run` says how many of its verdicts are derived again. `resume-kills-measured-again` was
+    wrong with more than one batch. `coverage-unplaceable` could count a mutant twice. "per covered mutant" in TIMING also counted
+    errors that had no test to run, so the time was too low.
 - **al-runner v3: the warning `al-runner-v3-baseline-daemon-dropped` no longer says that no answer of the daemon is used when some are** (R1613).
   With `"isolation": "auto"`, or from the second batch on, such answers can be in use already. The warning counts them, and the
   drop does not change them.

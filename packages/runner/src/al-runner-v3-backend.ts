@@ -6836,6 +6836,9 @@ export class AlRunnerV3Backend implements ExecutionBackend {
       this.stopHandle?.spent() === true ||
       this.stopHandle?.signalled() === true;
     let answered = 0;
+    // R1617: both counters are the session's, and the line below is about this pass (one a batch).
+    const packsBefore = this.tailStabilityPacks;
+    const aloneBefore = this.tailAloneCalls.stability;
     for (const cu of [...this.baselineRows.keys()].sort((a, b) => a - b)) {
       const cut = this.refusedCut(cu);
       if (cut === undefined) continue;
@@ -6885,10 +6888,11 @@ export class AlRunnerV3Backend implements ExecutionBackend {
       );
     }
     // PR-715: the pass's own figures, for the A/B. Only when a pack was sent, so a session without one prints as before.
-    if (this.tailStabilityPacks > 0)
+    const packs = this.tailStabilityPacks - packsBefore;
+    if (packs > 0)
       this.notify(
         "al-runner-v3-refused-cut-tail",
-        `[lethal] al-runner-v3-refused-cut-tail: stability pass: packs sent ${this.tailStabilityPacks}, tests answered by a pack ${answered}, tests run alone ${this.tailAloneCalls.stability} (PR-715)`,
+        `[lethal] al-runner-v3-refused-cut-tail: stability pass: packs sent ${packs}, tests answered by a pack ${answered}, tests run alone ${this.tailAloneCalls.stability - aloneBefore} (PR-715)`,
       );
   }
 
@@ -10209,7 +10213,7 @@ export class AlRunnerV3Backend implements ExecutionBackend {
       const why = this.laneLimitNow();
       this.notify(
         "al-runner-v3-lane-memory-fit",
-        `[lethal] al-runner-v3-lane-memory-fit: ${n} lanes asked, ${k} started (rule: ${why?.rule ?? "?"}; ${why?.detail ?? ""}) (PR-98).`,
+        `[lethal] al-runner-v3-lane-memory-fit: ${n} lanes asked, at most ${k} started (rule: ${why?.rule ?? "?"}; ${why?.detail ?? ""}) (PR-98).`,
       );
     }
     return k;

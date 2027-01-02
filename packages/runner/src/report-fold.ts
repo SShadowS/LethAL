@@ -382,6 +382,7 @@ export interface FoldedReport {
   readonly resumedFrom?: {
     readonly runId: number;
     readonly carriedMutants: number;
+    readonly carriedThenLost?: number;
     readonly skippedStranded: number;
     readonly bcBuild?: string;
     readonly controlVersion?: string;
@@ -907,7 +908,6 @@ export function foldEvents(statics: FoldStatics, events: readonly RunEvent[]): F
   // scope to this task without a concrete failure it is known to prevent.
   let untargetedTriggerCount = 0;
   let groupedCalls = 0;
-  let unplaceableCount = 0;
   // R231: qualified by the event's batch here, because ids restart per batch. A Set of bare codes
   // collapsed two batches' `M0001` into one entry while `unplaceableCount` counted both.
   const unplaceableMutants: { batchIndex: number; mutantCode: string }[] = [];
@@ -1259,7 +1259,6 @@ export function foldEvents(statics: FoldStatics, events: readonly RunEvent[]): F
       case "coverage-split":
         sawCoverageSplit = true;
         untargetedTriggerCount += e.untargetedTriggerCount;
-        unplaceableCount += e.unplaceableCount ?? 0;
         for (const mutantCode of e.unplaceableMutants ?? []) {
           unplaceableMutants.push({ batchIndex: e.batchIndex, mutantCode });
         }
@@ -1602,8 +1601,6 @@ export function foldEvents(statics: FoldStatics, events: readonly RunEvent[]): F
     }
   }
 
-  const stillCarried = carriedRows.filter((r) => !carriedThenKilled.has(r));
-  const carriedAcrossRestart = stillCarried.filter((r) => r.acrossRestart === true).length;
   if (!sawMutationSetGenerated) {
     throw new Error(
       "foldEvents: no mutation-set-generated event in this stream — a report cannot be built " +
@@ -1682,6 +1679,20 @@ export function foldEvents(statics: FoldStatics, events: readonly RunEvent[]): F
   const warmKills = outcomes.filter(
     (o) => isKill(o.verdict) && o.killPosition !== undefined && o.killPosition > 1,
   ).length;
+  // R1617: the same for a carried verdict and for a mutant that coverage could not place. A pass above makes its row an
+  // `error`, and then it is no longer carried, and no longer counted in no-coverage.
+  const finalRef = (o: SessionOutcome) => mutantRef(o.batchIndex, o.mutant.mutantId);
+  const carriedRefs = new Set(outcomes.filter((o) => o.carried === true).map(finalRef));
+  const noCoverageRefs = new Set(outcomes.filter((o) => o.verdict === "no-coverage").map(finalRef));
+  const notKilled = carriedRows.filter((r) => !carriedThenKilled.has(r));
+  const stillCarried = notKilled.filter((r) =>
+    carriedRefs.has(mutantRef(r.batchIndex, r.mutant.mutantId)),
+  );
+  const carriedThenLost = notKilled.length - stillCarried.length;
+  const carriedAcrossRestart = stillCarried.filter((r) => r.acrossRestart === true).length;
+  const stillUnplaceable = unplaceableMutants.filter((m) =>
+    noCoverageRefs.has(mutantRef(m.batchIndex, m.mutantCode)),
+  );
   // R1365: counted here, by the window's own rule, while every outcome still maps to its seq.
   const tierSlow = timeBudget?.stoppedByTierSlowdown;
   const timeBudgetOut = (() => {
@@ -1879,8 +1890,8 @@ export function foldEvents(statics: FoldStatics, events: readonly RunEvent[]): F
       ? { testSymbolsUnverifiedFiles: [...unverifiedTestFiles] }
       : {}),
     ...(statics.stopHungSessions === true ? { stopHungSessions: true } : {}),
-    // R47: `carriedMutants`/`skippedStranded` are counted 1:1 from `mutant-carried` (less the rows the shaped
-    // recheck killed, R1505)/`mutant-skipped-stranded` events, NOT threaded through `resume-resolved` — see that event's
+    // R47: `carriedMutants`/`skippedStranded` are counted from `mutant-carried` (less the rows the shaped recheck
+    // killed, R1505, and the rows a lost batch made errors, R1617)/`mutant-skipped-stranded` events, NOT threaded through `resume-resolved` — see that event's
     // doc comment (events.ts) for why: it is emitted before any mutant event runs, so it can only
     // ever carry what --resume found CARRYABLE, never what this run actually carried.
     ...(resumeFromRunId !== undefined
@@ -1888,6 +1899,7 @@ export function foldEvents(statics: FoldStatics, events: readonly RunEvent[]): F
           resumedFrom: {
             runId: resumeFromRunId,
             carriedMutants: stillCarried.length,
+            ...(carriedThenLost > 0 ? { carriedThenLost } : {}),
             skippedStranded: strandedSkipCount,
             ...(resumePriorBcBuild !== undefined ? { bcBuild: resumePriorBcBuild } : {}),
             ...(resumePriorControlVersion !== undefined
@@ -1914,8 +1926,8 @@ export function foldEvents(statics: FoldStatics, events: readonly RunEvent[]): F
     untargetedTriggerCount,
     groupedCalls,
     warmKills,
-    unplaceableCount,
-    unplaceableMutants: unplaceableMutants
+    unplaceableCount: stillUnplaceable.length,
+    unplaceableMutants: stillUnplaceable
       .sort((a, b) => a.batchIndex - b.batchIndex || a.mutantCode.localeCompare(b.mutantCode))
       .map((m) => mutantRef(m.batchIndex, m.mutantCode)),
     artifacts: [...artifactsByBatch.values()].sort((a, b) => a.batchIndex - b.batchIndex),

@@ -1289,7 +1289,8 @@ survivor in a trigger whose header `#if` splits has no such hash, so explain pri
 CRLF and LF line endings give the same hash. A refusal names the file, the `line` the mark was written at and your old reason.
 
 Any other mark is not applied. The report's `readerMarkedEquivalent` lists it: in `refused` with its reason, in `stale`
-(another scheme or other symbols, or no such mutant in this run) or in `contradicted` (the mutant did not survive). A mark with the key alone (written before R443) is refused
+(another scheme or other symbols, or no such mutant in this run), in `contradicted` (the mutant was killed, or no test reached it)
+or in `notJudged` (the mutant ended as an `error`: nothing was measured, so keep the mark; `why` has the reason). A mark with the key alone (written before R443) is refused
 (`no-proof`): re-mark it from a fresh report's explain. Explain prints no `mark` for a report from
 before R443, because such a report records no numbering facts.
 

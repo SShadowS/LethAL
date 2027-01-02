@@ -65,7 +65,7 @@ LethAL now runs the tests in one fixed order on BC. The figures below are the fi
 
 ```
 dry run: 2 file(s), 59 mutant site(s), 55 deployed mutant(s), 1 batch(es)
-score: 78.0%  (killed 32, survived 9, no-coverage 14, deadline-exceeded 0, timeout-killed 0, known-survivor 0, error 0 [unstable 0])
+score: 78.0%  (killed 32, survived 9, no-coverage 14, timeout-killed 0, known-survivor 0, error 0 [unstable 0])
 TIMING: total 22.3s = generate 0.1s + deploy 3.2s + baseline 0.9s + mutants 2.5s + overhead 15.7s
 ```
 

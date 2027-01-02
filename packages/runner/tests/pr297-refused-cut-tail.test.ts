@@ -576,6 +576,13 @@ describe("PR-297 delta review fixes", () => {
     expect(tailNotices(x.r)[1]).toContain(
       "stability pass: packs sent 1, tests answered by a pack 2, tests run alone 1 (PR-715)",
     );
+    // R1617: the next batch's line has that pass's own figures. Red: print the session's counters.
+    await baseline(x.r, x.state);
+    expect(x.r.b.refusedCutTailStats()).toMatchObject({ stability: 2, stabilityPacks: 2 });
+    expect(tailNotices(x.r).filter((n) => n.includes("(PR-715)"))).toEqual([
+      expect.stringContaining("packs sent 1, tests answered by a pack 2, tests run alone 1 "),
+      expect.stringContaining("packs sent 1, tests answered by a pack 2, tests run alone 1 "),
+    ]);
   });
 
   test("PR-715 P4: a thrown pack request sends every test of the pack alone, and the notice names the pack's error", async () => {

@@ -619,6 +619,7 @@ import {
   testKeyOf,
   testsReachingTrigger,
   twinSitesOf,
+  unplaceableWarning,
   unreachedTables,
 } from "./selection";
 import type {
@@ -6808,6 +6809,8 @@ function resolveResume(
     if (carriedKillerRef(v, sessionTests) === undefined) noSeed += 1;
     else seeds += 1;
   }
+  // R1617: these are in `carryable`, and `carriedVerdictFor` never carries them.
+  const derivedAgain = [...index.carryable.values()].filter(isDerivedAgain).length;
   emit({
     type: "warning",
     code: "resume-reusing-run",
@@ -6815,7 +6818,7 @@ function resolveResume(
       restart !== undefined
         ? // PR-456: the restart wording. The numbers are CEILINGS: a survivor carries only when its batch's fresh baseline equals the prior run's.
           `[lethal] --resume: reusing run ${priorRunId} across a server restart that lost the database (generation ${restart.priorGeneration} -> ${restart.generation}, database ${restart.priorDatabaseId} -> ${restart.databaseId}) — at most ${[...index.carryable.values()].filter((v) => v.verdict === "survived").length} survivor(s) may be carried, each only when its batch's fresh baseline equals the baseline run ${priorRunId} measured for the same instrumented source. ${[...index.carryable.values()].filter((v) => v.verdict === "killed" || v.verdict === "timeout-killed").length} prior kill(s) are NOT carried: they are re-run${ledgerFlag?.killLedgerOff === true ? " in the fixed test order" : ", and the prior killer is tried first (an ordering hint only; R197)"}. Every batch is deployed and baselined fresh, and no baseline is reused (PR-456).`
-        : `[lethal] --resume: reusing run ${priorRunId} — ${index.carryable.size} mutant verdict(s) may be carried without re-executing.`
+        : `[lethal] --resume: reusing run ${priorRunId} — ${index.carryable.size} mutant verdict(s) may be carried without re-executing${derivedAgain > 0 ? `, except the ${derivedAgain} of them for which no test ran there: those are derived again (R621)` : ""}.`
     }${
       // PR-456: in restart mode no kill is carried (the head above already says they are re-run and seeded).
       // R1412: in the fixed order (bcdev's default) there is no ledger to seed, so nothing is said of one.
@@ -13165,7 +13168,7 @@ async function runSessionBody(
         emit({
           type: "warning",
           code: "compile-isolation-result",
-          message: `[lethal] batch ${batchIdx}: isolation used ${plan.compiles} of ${MAX_ISOLATION_COMPILES} compile-only runs: ${plan.kind === "isolated" ? plan.culprits : 0} culprit(s), ${plan.kind === "isolated" ? plan.grouped : 0} in pairs, ${plan.kind === "isolated" ? plan.unresolved.length : 0} unresolved`,
+          message: `[lethal] batch ${batchIdx}: isolation used ${plan.compiles} of ${MAX_ISOLATION_COMPILES} compile-only runs: ${plan.kind === "isolated" ? `${plan.culprits} culprit(s), ${plan.grouped} in pairs, ${plan.unresolved.length} unresolved` : "it found no mutant to blame, so none was taken out (each row's note says why)"}`,
         });
         // R734 A3: rows are written only once the redeploy's outcome is known, one per `execute`
         // mutant (a stranded skip was recorded already and gets no second row). Every edge below
@@ -13843,9 +13846,9 @@ async function runSessionBody(
         // it would double-count mutants the SESSION already ran against every green test. The
         // number on the report means "took the all-green-tests fallback in the run that decided the
         // verdict", and this call decides no verdict.
-        const unsupportedCoverage =
+        const unsupportedSplit =
           uncovered.length === 0
-            ? new Map<string, readonly TestMethodRef[]>()
+            ? undefined
             : coverageFilter(
                 // R298: a refused mutant was decided by the green split; it is left out here so
                 // its refusal is not warned a second time. `batchRefused` stays as the guard.
@@ -13864,8 +13867,23 @@ async function runSessionBody(
                 undefined,
                 true,
                 batchRefused,
-                (code, message) => emit({ type: "warning", code, message }),
-              ).covered;
+                (code, message) => {
+                  if (code !== "coverage-unplaceable") emit({ type: "warning", code, message });
+                },
+              );
+        const unsupportedCoverage =
+          unsupportedSplit?.covered ?? new Map<string, readonly TestMethodRef[]>();
+        // R1617: the green split has warned about the mutants it could not place. Only the ones that a test that did not
+        // pass adds are new.
+        const newlyUnplaceable = [...(unsupportedSplit?.unplaceable ?? [])].filter(
+          (id) => !unplaceableIds.has(id),
+        ).length;
+        if (newlyUnplaceable > 0)
+          emit({
+            type: "warning",
+            code: "coverage-unplaceable",
+            message: unplaceableWarning(newlyUnplaceable),
+          });
         // R69 (closed): a mutant covered ONLY by a test this session cannot run is NAMED rather
         // than silently scored `no-coverage`. Recording is deferred until after the fenced mutant
         // loop below so the note can quote what THIS batch observed; everything with no such
@@ -14444,8 +14462,10 @@ async function runSessionBody(
   // R1523: the edit's window ends here; an earlier end (a crash, a signal) had the check at each batch.
   await checkBuildInputs(undefined, true);
   if (killsAgain.size > 0 && resumeState !== undefined) {
-    const verdictOf = new Map(outcomes.map((o) => [o.mutant.mutantId, o.verdict]));
-    const now = [...killsAgain.keys()].map((m) => verdictOf.get(m.mutantId));
+    // R1617: ids restart in every batch, and no file is in two batches, so the file makes the id unique.
+    const refOf = (m: MutantManifestEntry) => `${m.file}|${m.mutantId}`;
+    const verdictOf = new Map(outcomes.map((o) => [refOf(o.mutant), o.verdict]));
+    const now = [...killsAgain.keys()].map((m) => verdictOf.get(refOf(m)));
     const killed = now.filter((v) => v === "killed" || v === "timeout-killed").length;
     const survived = now.filter((v) => v === "survived").length;
     const ms = [...killsAgain.values()].reduce((a, b) => a + b, 0);

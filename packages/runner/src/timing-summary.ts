@@ -157,7 +157,10 @@ export function createTimingFold(opts: { readonly now?: () => number } = {}): Ti
         case "mutant-scored":
           verdicts.set(`${e.batchIndex}/${e.mutant.mutantId}`, e.verdict);
           // PR-303: a pruned survivor ran nothing, so it is not a covered mutant of the per-mutant figure.
-          if (e.ranNothing === true) prunedKeys.add(`${e.batchIndex}/${e.mutant.mutantId}`);
+          // R1617: nor is an `error` recorded with no test to run (a red baseline, a failed deploy), as on the progress line.
+          if (e.ranNothing === true || e.coveringTests?.length === 0)
+            prunedKeys.add(`${e.batchIndex}/${e.mutant.mutantId}`);
+          else prunedKeys.delete(`${e.batchIndex}/${e.mutant.mutantId}`);
           // PR-108: a walk the 3rd-hang cap ended carries this note (the same text the orchestrator writes).
           // R1556: a skipped survivor's note tells of an older run's walk, not of one in this run.
           if (

@@ -1032,11 +1032,47 @@ describe("buildReport: hangCapable travels the site property path (R196)", () =>
             verdict: "killed",
           },
         ],
-        // R443: the one field the run-level list gained; no mark here is refused.
+        // R1617: the fields the run-level list gained; no mark here is on an `error` row, or refused (R443).
+        notJudged: [],
         refused: [],
         // R1568: these marks do not say on which version of the app they were made.
         judgedOn: { entries: 4, otherVersion: 0, notKnown: 4 },
       });
+    });
+
+    // R1617. Red: let the `error` row contradict the mark.
+    test("a mark whose mutant ended as an error is listed as not judged, with the reason", () => {
+      const KILLED = mutant("M0001", { astHash: "hash-killed", memberHash: MEMBER });
+      const report = buildReport(
+        {
+          ...STATICS,
+          equivalenceMarks: [
+            { key: KEY_KILLED, reason: "R-killed", identityScheme: IDENTITY_SCHEME, ...PROOF },
+          ],
+        },
+        seq([
+          setGenerated(1),
+          { type: "baseline-batch-finished", batchIndex: 0, verdicts: [] },
+          scored(KILLED, 0, "killed"),
+          { type: "batch-invalidated", batchIndex: 0, reason: "lease lost" },
+          { type: "session-finished", elapsedMs: 1_000 },
+        ]),
+      );
+      const marked = report.readerMarkedEquivalent;
+      expect([marked?.matched, marked?.contradicted, marked?.stale]).toEqual([[], [], []]);
+      expect(marked?.notJudged).toEqual([
+        {
+          batchIndex: 0,
+          mutantCode: "M0001",
+          key: KEY_KILLED,
+          reason: "R-killed",
+          why: "lease lost",
+        },
+      ]);
+      const text = renderConsole(report);
+      expect(text).toContain("EQUIVALENCE MARKS NOT JUDGED IN THIS RUN: 1 marked mutant(s)");
+      expect(text).toContain('  0/M0001: lease lost — marked "R-killed"');
+      expect(text).not.toContain("CONTRADICTED");
     });
 
     test("row marks and the run-level matched list agree (C02-01)", () => {
