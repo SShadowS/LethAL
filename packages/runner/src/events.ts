@@ -739,6 +739,11 @@ export type RunEventInput =
        * re-measured; a covered mutant NOT listed is past the earlier run's frontier. For the progress line only.
        */
       readonly resumeRecorded?: readonly string[];
+      /**
+       * R1618: how many batches the run has. Present only when there is more than one, so an older stream and a run with
+       * one batch read alike. For the progress line only: before the last batch its covered count is not the whole run's.
+       */
+      readonly batchCount?: number;
     }
   | {
       /**

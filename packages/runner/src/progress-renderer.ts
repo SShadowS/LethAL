@@ -82,6 +82,8 @@ export function createProgressRenderer(
   // PR-599 (R1300): the pace from wall time, not from `durationMs` (which leaves out bcdev's confirmations and v3's
   // prefetch: a median of 53 s beside a real 167 s a covered mutant). Monotonic, so a suspend is outside it.
   let coveredPlanned = 0; // summed from `coverage-split`
+  // R1618: set while a later batch has no `coverage-split` yet: `coveredPlanned` is then not the whole run's.
+  let batchesSoFar: string | undefined;
   let coveredLive = 0; // decided by calls this session
   let coveredCarried = 0; // carried by --resume: done, at no cost
   let ranNothing = 0; // R1520: covered, and no test was run: done, at no cost
@@ -120,6 +122,9 @@ export function createProgressRenderer(
     // candidates it left out, R644): no planned count to show or to finish against, so no "/N" and no ETA.
     if (done > coveredPlanned) return `, covered ${done}: ${measured}`;
     const left = coveredPlanned - done;
+    // R1618: no ETA while batches are to come. How many of their mutants are covered is not known, and no guess is made.
+    if (batchesSoFar !== undefined)
+      return `, covered ${done}/${coveredPlanned} in the batches so far (${batchesSoFar}): ${measured}${left > 0 ? `, ${left} left in them` : ""}`;
     const eta = left > 0 ? `, ${left} left, ETA ${formatEta(left * eachMs)}` : "";
     return `, covered ${done}/${coveredPlanned}: ${measured}${eta}`;
   };
@@ -227,6 +232,10 @@ export function createProgressRenderer(
         // Earns its place: on a real run, 66% no-coverage would have been visible here at batch
         // 1, roughly 15 minutes before the report said so.
         coveredPlanned += event.coveredCount; // PR-599
+        batchesSoFar =
+          event.batchCount !== undefined && event.batchIndex + 1 < event.batchCount
+            ? `${event.batchIndex + 1} of ${event.batchCount}`
+            : undefined;
         if (event.resumeRecorded !== undefined) {
           recordedTracked = true; // PR-627
           for (const id of event.resumeRecorded) recorded.add(`${event.batchIndex}/${id}`);

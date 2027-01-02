@@ -200,6 +200,9 @@ each one, and [`ROADMAP.md`](ROADMAP.md) indexes them.
 
 ### Fixed
 
+- **With `--max-guards-per-batch`, the progress line gives no end time before the last batch** (R1618). The time it gave covered only the
+  batches whose coverage was known. It now says "in the batches so far (1 of 3)". The `coverage-split` event has a new optional field,
+  `batchCount`.
 - **The numbers in a report and on the console were compared with the rows they count, and the wrong ones are corrected** (R1617). No
   verdict and no score was wrong, and none changes:
   - **A resumed run that lost a batch** (a lost lease, for example) still counted that batch's rows as carried from the older run.
