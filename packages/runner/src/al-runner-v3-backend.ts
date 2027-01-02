@@ -1957,6 +1957,9 @@ interface FreshServeCounts {
   wallMs: number;
 }
 
+/** A `BaselineCrossCheck` while its fill runs: a later drop in the same deploy still marks it. */
+type CrossCheckEntry = Omit<BaselineCrossCheck, "dropped"> & { dropped?: true };
+
 /** What `crossCheckSample` returns (R951). */
 type CrossCheckResult =
   | { readonly kind: "compared"; readonly shot: BaselineAnswer }
@@ -4822,14 +4825,10 @@ export class AlRunnerV3Backend implements ExecutionBackend {
   private readonly samplePrefetchEnv: number | undefined;
   /** `LETHAL_V3_FRESH_SERVE_SAMPLES=1`, read at construction; `seams.freshServeSamples` overrides it. */
   private readonly freshServeSamplesEnv: boolean;
-  private readonly crossChecks: {
-    compiledTwice: string[];
-    secondRunOnly: string[];
-    dropped?: true;
-  }[] = [];
+  private readonly crossChecks: CrossCheckEntry[] = [];
   /** R1606: this deploy's whole-codeunit fill with fresh `serve` samples: its plan, and its entry in `crossChecks`. */
   private freshFill:
-    | { readonly planned: readonly number[]; readonly entry: { dropped?: true } }
+    | { readonly planned: readonly number[]; readonly entry: CrossCheckEntry }
     | undefined;
   /** R1606: the planned samples of a `freshFill` whose baseline was dropped: each one's baseline call compiles for itself. */
   private compileAgain: ReadonlySet<number> = new Set();
