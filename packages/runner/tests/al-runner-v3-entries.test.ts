@@ -12323,6 +12323,71 @@ describe("R951 R2-R6: replacement samples, kept one-shot answers", () => {
     // The first sum holds for what was reached: 1 sample, skipped by name, nothing replaced.
     expect(judgeDaemonBaseline("DB", d, 0, 1).fail ?? "").not.toContain("in all plus");
   });
+
+  describe("R1613: the notice of a drop says how many of the daemon's answers are in use", () => {
+    /** The daemon's answers fail from the moment `leak.on` is set; a process of its own always passes. */
+    const leaky = async (o: RigOpts) => {
+      const seen: [string, string][] = [];
+      const leak = { on: false };
+      const r = await dbRig({
+        ...o,
+        notify: (c, m) => seen.push([c, m]),
+        serve: {
+          rows: (m, cu, d, n) =>
+            allPass(m, cu, d, n).map((x) =>
+              leak.on ? { ...x, status: "fail" as const, message: "leaked" } : x,
+            ),
+        },
+        oneShotRows: allPass,
+      });
+      return { r, leak, notice: () => dropNotice(seen).map(([, m]) => m) };
+    };
+
+    // Red: say that none had been used, whatever was served. The same for the next test.
+    test("auto moves a codeunit after every codeunit was answered: the notice counts the two answers used", async () => {
+      const [A1, B1, C1, D1] = [79240, 79241, 79242, 79243];
+      for (const c of [A1, B1, D1]) SUITE_METHODS[c] = ["T"];
+      SUITE_METHODS[C1] = ["T", "U"];
+      const moved = [ref("T", C1), ref("U", C1)];
+      const suite = [ref("T", A1), ref("T", B1), ...moved, ref("T", D1)];
+      const t = await leaky({ suite, extra: { isolation: "auto" } });
+      t.r.b.baselinePhase(true);
+      try {
+        await t.r.b.activate(null);
+        for (const x of suite) await t.r.b.run(x, OPTS);
+        expect(t.notice()).toEqual([]);
+        t.leak.on = true;
+        t.r.b.chooseIsolation(C1, "method");
+        for (const x of moved) expect((await t.r.b.run(x, OPTS)).outcome).toBe("pass");
+      } finally {
+        t.r.b.baselinePhase(false);
+      }
+      expect(t.notice()).toHaveLength(1);
+      // A1 and C1: the samples' answers, B1's and D1's, are a one-shot's. C1's was used too, though `auto` may replace it now.
+      expect(t.notice()[0]).toContain("2 daemon answer(s)");
+      expect(t.notice()[0]).not.toContain("No daemon answer");
+    });
+
+    test("a sample of batch 2 differs: the notice counts batch 1's answer", async () => {
+      const t = await leaky({ suite: SUITE2 });
+      await baseline(t.r.b, SUITE2);
+      expect(t.notice()).toEqual([]);
+      await t.r.b.deploy(t.r.l.batch);
+      t.leak.on = true;
+      await baseline(t.r.b, SUITE2);
+      expect(t.notice()).toHaveLength(1);
+      expect(t.notice()[0]).toContain("1 daemon answer(s)");
+    });
+
+    // Red: always count, so that the usual drop says "0 daemon answer(s) ... had already been used".
+    test("a drop before any answer was used says that none had been", async () => {
+      const t = await leaky({ suite: SUITE2 });
+      t.leak.on = true;
+      await baseline(t.r.b, SUITE2);
+      expect(t.notice()).toHaveLength(1);
+      expect(t.notice()[0]).toContain("No daemon answer had been used, not counting");
+    });
+  });
 });
 
 // ---------------------------------------------------------------------------------------------
@@ -16729,6 +16794,520 @@ describe("PR-119: cross-check samples beside the daemon", () => {
       await run(t);
       expect(t.rep().samplesPrefetched).toBe(0);
       expect(w.max).toBe(1);
+    });
+  });
+
+  describe("R1606: the samples but one in fresh serve processes", () => {
+    /** The plan is codeunit index 1 and 5. `at: 1` keeps index 5 a one-shot, so index 1 is the fresh sample. */
+    const freshSetup = async (o: RigOpts & { at?: 0 | 1; hooks?: Hooks } = {}) => {
+      const { at: place, ...rest } = o;
+      const t = await setup({
+        ...rest,
+        seams: { freshServeSamples: true, compiledSampleAt: place ?? 1, ...(rest.seams ?? {}) },
+      });
+      const holder = t.r.b as unknown as { spawn: SpawnFn };
+      const real = holder.spawn;
+      /** Per codeunit, one entry a one-shot process: "1" when it compiled the app for itself. */
+      const own = new Map<number, (string | undefined)[]>();
+      holder.spawn = (argv, opts) => {
+        const i = argv.indexOf("--codeunit");
+        if (i >= 0) {
+          const cu = Number(argv[i + 1]);
+          own.set(cu, [...(own.get(cu) ?? []), opts?.env?.ALRUNNER_NO_WORKSPACE_CACHE]);
+        }
+        return real(argv, opts);
+      };
+      return { ...t, own };
+    };
+    const quiet = async (f: () => Promise<void>) => {
+      const warn = spyOn(console, "warn").mockImplementation(() => {});
+      try {
+        await f();
+      } finally {
+        warn.mockRestore();
+      }
+    };
+    const cu = (i: number) => `Codeunit${at(i)}`;
+
+    test("the chosen sample is a one-shot, the other a request of its own daemon with full coverage; the report names both", () =>
+      quiet(async () => {
+        for (const [place, oneShot, second] of [
+          [1, 5, 1],
+          [0, 1, 5],
+        ] as const) {
+          const t = await freshSetup({ at: place });
+          await baseline(t.r.b, SUITE);
+          expect(t.rep()).toMatchObject({ dropped: undefined, compared: 2 });
+          expect([...t.own]).toEqual([[at(oneShot), ["1"]]]);
+          const asked = t.r.serve.requests.filter((q) => q.ids[0] === `plain:${cu(second)}.`);
+          expect(asked).toHaveLength(2); // the baseline daemon's, and the sample's own daemon's
+          expect(new Set(asked.map((q) => q.daemon)).size).toBe(2);
+          expect(asked.filter((q) => q.body.coverage === true)).toHaveLength(1);
+          expect(t.r.b.baselineCrossChecks()).toEqual([
+            { compiledTwice: [cu(oneShot)], secondRunOnly: [cu(second)] },
+          ]);
+        }
+      }));
+
+    test("only the compiled sample differs: dropped, every planned sample compiles for itself, no daemon's answer is used", () =>
+      quiet(async () => {
+        const t = await freshSetup({
+          oneShotRows: (m, c, d, n) =>
+            allPass(m, c, d, n).map((x) =>
+              c === at(5) ? { ...x, status: "fail" as const, message: "differs" } : x,
+            ),
+        });
+        const verdicts = await baseline(t.r.b, SUITE);
+        expect(t.rep().dropped).toBeDefined();
+        expect(t.rep().served).toBe(0);
+        // index 1 compared clean against a fresh daemon only, so it runs again and compiles for itself
+        expect(t.own.get(at(1))).toEqual(["1"]);
+        expect(t.own.get(at(5))).toEqual(["1", "1"]);
+        // the codeunits outside the plan run one-shot too, and may share a compile
+        for (const i of [0, 2, 3, 4]) expect(t.own.get(at(i))).toEqual([undefined]);
+        expect(verdicts.map((v) => v.outcome)).toEqual([
+          "pass",
+          "pass",
+          "pass",
+          "pass",
+          "pass",
+          "fail",
+        ]);
+        expect(t.r.b.baselineCrossChecks()).toEqual([
+          { compiledTwice: [], secondRunOnly: [cu(1)], dropped: true },
+        ]);
+      }));
+
+    test("only a fresh sample differs: dropped too, and its answer is not kept", () =>
+      quiet(async () => {
+        const seen = new Map<number, number>();
+        const t = await freshSetup({
+          serve: {
+            rows: (m, c, d, n) => {
+              seen.set(c, (seen.get(c) ?? 0) + 1);
+              const second = c === at(1) && seen.get(c) === 2;
+              return allPass(m, c, d, n).map((x) =>
+                second ? { ...x, status: "fail" as const, message: "differs" } : x,
+              );
+            },
+          },
+        });
+        const verdicts = await baseline(t.r.b, SUITE);
+        expect(t.rep().dropped).toBeDefined();
+        expect(verdicts.every((v) => v.outcome === "pass")).toBe(true);
+        expect(t.own.get(at(1))).toEqual(["1"]);
+      }));
+
+    // Red: let a clean fresh `serve` sample count for the named stop (`cleanCompared`).
+    test("a uniform refusal only in serve mode: no named stop on a fresh sample's word; the one-shot drops it", () =>
+      quiet(async () => {
+        // The plan is index 1, 10 and 11; index 11 is the one-shot, so the 10th refusal comes before it.
+        const run = async (oneShotRows: RowsFn) => {
+          const t = await freshSetup({
+            suite: R1001_SUITE,
+            serve: { rows: refusedAll },
+            oneShotRows,
+            seams: { compiledSampleAt: 2 },
+          });
+          const got = await baseline(t.r.b, R1001_SUITE).catch((e: unknown) => e);
+          return { t, got };
+        };
+        const serveOnly = await run(allPass);
+        expect(serveOnly.t.rep().dropped).toContain("differs from a fresh process's");
+        expect((serveOnly.got as { outcome: string }[]).map((v) => v.outcome)).toEqual(
+          R1001_SUITE.map(() => "pass"),
+        );
+        // The control: refused in both modes still stops by name.
+        expect((await run(refusedAll)).got).toBeInstanceOf(AlRunnerV3BaselineUniformlyRefusedError);
+      }));
+
+    // Red: set `compileAgain` and `dropped` only where the whole-codeunit fill itself drops.
+    test("a drop in the per-test fill after it: the entry says dropped, and the fresh sample compiles for itself", () =>
+      quiet(async () => {
+        const [A1, B1, C1, D1] = [79220, 79221, 79222, 79223];
+        for (const c of [A1, B1, C1]) SUITE_METHODS[c] = ["T"];
+        SUITE_METHODS[D1] = ["T", "U"];
+        const suite = [ref("T", D1), ref("U", D1), ref("T", A1), ref("T", B1), ref("T", C1)];
+        const t = await freshSetup({
+          at: 0, // of the plan B1, C1: B1 is the one-shot
+          suite,
+          serve: {
+            rows: (m, c, d, n) =>
+              allPass(m, c, d, n).map((x) =>
+                c === D1 && x.method === "U"
+                  ? { ...x, status: "fail" as const, message: "leaked" }
+                  : x,
+              ),
+          },
+          oneShotRows: allPass,
+          extra: { isolation: "auto" },
+        });
+        t.r.b.baselinePhase(true);
+        try {
+          t.r.b.chooseIsolation(D1, "method");
+        } finally {
+          t.r.b.baselinePhase(false);
+        }
+        await baseline(t.r.b, suite);
+        expect(t.rep().dropped).toBeDefined();
+        expect(t.r.b.baselineCrossChecks()).toEqual([
+          { compiledTwice: [`Codeunit${B1}`], secondRunOnly: [`Codeunit${C1}`], dropped: true },
+        ]);
+        expect(t.own.get(B1)).toEqual(["1"]); // its one-shot answer stands
+        expect(t.own.get(C1)).toEqual(["1"]);
+        expect(t.own.get(A1)).toEqual([undefined]); // outside the plan
+      }));
+
+    // Red: say `dropped` for a baseline whose answers were used already.
+    test("auto moves a codeunit after every codeunit was answered: a drop then leaves those answers, and the entry does not say dropped", () =>
+      quiet(async () => {
+        const [A1, B1, C1, D1] = [79230, 79231, 79232, 79233];
+        for (const c of [A1, B1, C1]) SUITE_METHODS[c] = ["T"];
+        SUITE_METHODS[D1] = ["T", "U"];
+        const moved = [ref("T", D1), ref("U", D1)];
+        const suite = [ref("T", A1), ref("T", B1), ref("T", C1), ...moved];
+        let late = false;
+        const t = await freshSetup({
+          at: 1, // of the plan B1, D1: D1 is the one-shot
+          suite,
+          serve: {
+            rows: (m, c, d, n) =>
+              allPass(m, c, d, n).map((x) =>
+                late ? { ...x, status: "fail" as const, message: "leaked" } : x,
+              ),
+          },
+          oneShotRows: allPass,
+          extra: { isolation: "auto" },
+        });
+        t.r.b.baselinePhase(true);
+        try {
+          await t.r.b.activate(null);
+          for (const r of suite) await t.r.b.run(r, OPTS);
+          expect(t.rep().dropped).toBeUndefined();
+          late = true;
+          t.r.b.chooseIsolation(D1, "method");
+          for (const r of moved) expect((await t.r.b.run(r, OPTS)).outcome).toBe("pass");
+        } finally {
+          t.r.b.baselinePhase(false);
+        }
+        expect(t.rep().dropped).toBeDefined();
+        expect(t.r.b.baselineCrossChecks()).toEqual([
+          { compiledTwice: [`Codeunit${D1}`], secondRunOnly: [`Codeunit${B1}`] },
+        ]);
+        expect(t.own.get(B1)).toBeUndefined(); // answered before the drop: no run again
+      }));
+
+    // Red: keep `freshFill` over a deploy. Or keep the entries over a session.
+    test("a later batch with nothing to sample takes nothing from the batch before; a new session starts with no entry", () =>
+      quiet(async () => {
+        let leak = false;
+        const t = await freshSetup({
+          serve: {
+            rows: (m, c, d, n) =>
+              allPass(m, c, d, n).map((x) =>
+                leak ? { ...x, status: "fail" as const, message: "leaked" } : x,
+              ),
+          },
+          oneShotRows: allPass,
+          extra: { isolation: "auto" },
+        });
+        await baseline(t.r.b, SUITE);
+        const first = [{ compiledTwice: [cu(5)], secondRunOnly: [cu(1)] }];
+        expect(t.r.b.baselineCrossChecks()).toEqual(first);
+        await t.r.b.deploy(t.r.l.batch);
+        t.r.b.baselinePhase(true);
+        try {
+          for (const c of CUS) t.r.b.chooseIsolation(c, "method");
+        } finally {
+          t.r.b.baselinePhase(false);
+        }
+        // Single tests too, which `own` does not hold.
+        const holder = t.r.b as unknown as { spawn: SpawnFn };
+        const real = holder.spawn;
+        const cache: (string | undefined)[] = [];
+        holder.spawn = (argv, opts) => {
+          cache.push(opts?.env?.ALRUNNER_NO_WORKSPACE_CACHE);
+          return real(argv, opts);
+        };
+        leak = true;
+        await baseline(t.r.b, SUITE);
+        expect(t.rep().dropped).toBeDefined();
+        expect(t.r.b.baselineCrossChecks()).toEqual(first);
+        expect(cache.length).toBeGreaterThanOrEqual(SUITE.length);
+        expect(cache.filter((x) => x !== undefined)).toEqual([]);
+        t.r.b.setNotify(() => {});
+        expect(t.r.b.baselineCrossChecks()).toEqual([]);
+      }));
+
+    // Red: make the entry (and the report's field) for a fill that has no whole codeunit to sample.
+    test("every test alone (--isolate-tests): no whole codeunit to sample, so no entry", () =>
+      quiet(async () => {
+        const t = await freshSetup({ extra: { isolateTests: true } });
+        await baseline(t.r.b, SUITE);
+        expect(t.rep().dropped).toBeUndefined();
+        expect(t.r.b.baselineCrossChecks()).toEqual([]);
+      }));
+
+    // Red: let the one-shot after a failed fresh request take a memory hold of its own.
+    test("the one-shot after a failed fresh request uses that request's memory hold, and gives it back once", () =>
+      quiet(async () => {
+        const t = await freshSetup({
+          seams: { concurrentSamples: false },
+          serve: { badStart: (d) => (d === 1 ? "eof" : undefined) },
+        });
+        const inside = t.r.b as unknown as {
+          crossCheckSample(...a: unknown[]): Promise<unknown>;
+          memoryGate(hold?: boolean): Promise<boolean>;
+          memoryRelease(): void;
+        };
+        const counts: [number, number][] = [];
+        let holds = 0;
+        let releases = 0;
+        const [check, gate, release] = [
+          inside.crossCheckSample.bind(t.r.b),
+          inside.memoryGate.bind(t.r.b),
+          inside.memoryRelease.bind(t.r.b),
+        ];
+        inside.memoryGate = (hold) => {
+          if (hold === true) holds += 1;
+          return gate(hold);
+        };
+        inside.memoryRelease = () => {
+          releases += 1;
+          release();
+        };
+        inside.crossCheckSample = async (...a) => {
+          holds = 0;
+          releases = 0;
+          const out = await check(...a);
+          counts.push([holds, releases]);
+          return out;
+        };
+        await baseline(t.r.b, SUITE);
+        expect(t.own.get(at(1))).toEqual(["1"]); // the fallback ran
+        expect(counts).toEqual([
+          [1, 1],
+          [1, 1],
+        ]);
+      }));
+
+    // Red: drop the check that a one-shot sample compared clean.
+    test("no one-shot gets an answer, and enough fresh samples compared clean: dropped by name", () =>
+      quiet(async () => {
+        const ids = Array.from({ length: 41 }, (_, i) => 79500 + i); // the plan: index 1, 10, 20, 30, 40
+        for (const c of ids) SUITE_METHODS[c] = ["T"];
+        const suite = ids.map((c) => ref("T", c));
+        const t = await freshSetup({
+          suite,
+          seams: { compiledSampleAt: 4 },
+          hooks: { stub: Object.fromEntries(ids.map((c) => [c, timedOut])) },
+        });
+        // After the drop a live call meets the stub too, which is no whole answer: only the fill is looked at here.
+        await baseline(t.r.b, suite).catch(() => {});
+        expect(t.rep().droppedDetail).toEqual(["no-one-shot-sample"]);
+        const [entry] = t.r.b.baselineCrossChecks();
+        expect(entry).toMatchObject({ compiledTwice: [], dropped: true });
+        expect(entry?.secondRunOnly).toHaveLength(4);
+      }));
+
+    // Red: leave a sample that was slow in the daemon to a fresh `serve` process.
+    test("slow in the baseline's daemon: that sample is a one-shot too, whose duration may stand", () =>
+      quiet(async () => {
+        // Slow in the baseline's daemon alone: a fresh `serve` process would be fast, and would be taken.
+        const t = await freshSetup({
+          serve: {
+            answer: (q, _n, lines) =>
+              q.daemon === 0 && q.ids[0] === `plain:${cu(1)}.`
+                ? { lines: lines.map((l) => (l.type === "test" ? { ...l, durationMs: 9e6 } : l)) }
+                : undefined,
+          },
+        });
+        await baseline(t.r.b, SUITE);
+        expect(t.rep().dropped).toBeUndefined();
+        expect(t.r.b.baselineCrossChecks()).toEqual([
+          { compiledTwice: [cu(1), cu(5)], secondRunOnly: [] },
+        ]);
+      }));
+
+    // Red: always take the plan's first sample, or its last.
+    test("without a seam the run's own input picks the one-shot: the same input the same one, others another", () =>
+      quiet(async () => {
+        const pick = async (suite: typeof SUITE) => {
+          const t = await setup({ suite, seams: { freshServeSamples: true } });
+          await baseline(t.r.b, suite);
+          const [entry] = t.r.b.baselineCrossChecks();
+          expect(entry?.compiledTwice).toHaveLength(1);
+          expect(entry?.secondRunOnly).toHaveLength(1);
+          return entry?.compiledTwice[0] === `Codeunit${suite[1]?.codeunitId}` ? "first" : "last";
+        };
+        const suites = [3, 4, 5, 6].flatMap((n) => [SUITE.slice(0, n), SUITE.slice(6 - n)]);
+        const picks: string[] = [];
+        for (const s of suites) picks.push(await pick(s));
+        expect(new Set(picks)).toEqual(new Set(["first", "last"]));
+        const again: string[] = [];
+        for (const s of suites) again.push(await pick(s));
+        expect(again).toEqual(picks);
+      }));
+
+    test("a fresh daemon is closed after its one request", () =>
+      quiet(async () => {
+        const t = await freshSetup({ seams: { concurrentSamples: false } });
+        const inside = t.r.b as unknown as { crossCheckSample(...a: unknown[]): Promise<unknown> };
+        const check = inside.crossCheckSample.bind(t.r.b);
+        const ended: Set<number>[] = [];
+        inside.crossCheckSample = async (...a) => {
+          const out = await check(...a);
+          ended.push(new Set(t.r.serve.closes.map((c) => c.daemon)));
+          return out;
+        };
+        await baseline(t.r.b, SUITE);
+        expect(ended[0]).toEqual(new Set([1]));
+      }));
+
+    test("a fresh daemon that does not start: its sample is a one-shot, as without the switch", () =>
+      quiet(async () => {
+        const t = await freshSetup({ serve: { badStart: (d) => (d === 1 ? "eof" : undefined) } });
+        await baseline(t.r.b, SUITE);
+        expect(t.rep()).toMatchObject({ dropped: undefined, compared: 2 });
+        expect(t.r.b.baselineCrossChecks()).toEqual([
+          { compiledTwice: [cu(1), cu(5)], secondRunOnly: [] },
+        ]);
+      }));
+
+    // Red: take an answer without `perTestCoverage` (it would read as "covers nothing").
+    test("an answer without a coverage list: that sample is a one-shot, as without the switch", () =>
+      quiet(async () => {
+        const t = await freshSetup({
+          serve: {
+            answer: (q, _n, lines) =>
+              q.daemon !== 1
+                ? undefined
+                : {
+                    lines: lines.map((l) => {
+                      if (l.type !== "summary") return l;
+                      const { coverage: _all, perTestCoverage: _each, ...rest } = l;
+                      return rest;
+                    }),
+                  },
+          },
+        });
+        await baseline(t.r.b, SUITE);
+        expect(t.rep()).toMatchObject({ dropped: undefined, compared: 2 });
+        expect(t.r.b.baselineCrossChecks()).toEqual([
+          { compiledTwice: [cu(1), cu(5)], secondRunOnly: [] },
+        ]);
+      }));
+
+    // Red: keep an answer whose duration could move a time limit.
+    test("slow in the fresh process where the daemon was not: that sample is a one-shot", () =>
+      quiet(async () => {
+        const t = await freshSetup({
+          serve: {
+            rows: (m, c, d, n) =>
+              c === at(1) && d === 1
+                ? [{ method: "T", status: "fail", message: "Test exceeded 9s timeout." }]
+                : allPass(m, c, d, n),
+          },
+          oneShotRows: allPass,
+        });
+        await baseline(t.r.b, SUITE);
+        expect(t.rep()).toMatchObject({ dropped: undefined, compared: 2 });
+        expect(t.r.b.baselineCrossChecks()).toEqual([
+          { compiledTwice: [cu(1), cu(5)], secondRunOnly: [] },
+        ]);
+      }));
+
+    // Red: fall back to a one-shot after a stop too.
+    test("a stop signal during the fresh request: no one-shot after it, and no drop", () =>
+      quiet(async () => {
+        const held = { stop: false };
+        const t = await freshSetup({
+          seams: { concurrentSamples: false },
+          serve: {
+            answer: (q) => {
+              if (q.daemon !== 1) return undefined;
+              held.stop = true;
+              return { lines: [], eof: true };
+            },
+          },
+          stopHandle: {
+            spent: () => held.stop,
+            signalled: () => held.stop,
+            stopForMemory: () => {},
+          },
+        });
+        const inside = t.r.b as unknown as { fillDaemonBaseline(...a: unknown[]): Promise<void> };
+        const fill = inside.fillDaemonBaseline.bind(t.r.b);
+        let after: number | undefined; // what the baseline starts later is not the sample's
+        inside.fillDaemonBaseline = async (...a) => {
+          await fill(...a);
+          after ??= t.own.size;
+        };
+        await baseline(t.r.b, SUITE).catch(() => {});
+        expect(held.stop).toBe(true);
+        expect(after).toBe(0);
+        expect(t.rep().dropped).toBeUndefined();
+      }));
+
+    // Red: send the fresh request without the check of the sources that every one-shot has.
+    test("a source changed before the fresh request: refused, as before a one-shot", () =>
+      quiet(async () => {
+        const refused = async (freshServeSamples: boolean) => {
+          const t = await setup({
+            seams: { freshServeSamples, compiledSampleAt: 1, concurrentSamples: false },
+          });
+          const inside = t.r.b as unknown as {
+            crossCheckSample(...a: unknown[]): Promise<unknown>;
+            lane: { activeDir(): string };
+          };
+          const check = inside.crossCheckSample.bind(t.r.b);
+          inside.crossCheckSample = async (...a) => {
+            await writeFile(join(inside.lane.activeDir(), "Extra.Codeunit.al"), "codeunit 1 X {}");
+            return check(...a);
+          };
+          const name = await baseline(t.r.b, SUITE).then(
+            () => "not refused",
+            (e: Error) => e.name,
+          );
+          return [name, t.r.serve.requests.length];
+        };
+        const on = await refused(true);
+        expect(on).toEqual(await refused(false));
+        expect(on[0]).not.toBe("not refused");
+      }));
+
+    test("the chosen sample gets no answer: what replaces it is a one-shot too", () =>
+      quiet(async () => {
+        const t = await freshSetup({ hooks: { stub: { [at(5)]: timedOut } } });
+        await baseline(t.r.b, SUITE);
+        expect(t.rep().dropped).toBeUndefined();
+        const [c] = t.r.b.baselineCrossChecks();
+        expect(c?.compiledTwice).toHaveLength(1);
+        expect(c?.compiledTwice).not.toContain(cu(5));
+        expect(c?.secondRunOnly).toEqual([cu(1)]);
+      }));
+
+    test("off: nothing is named; another value than 1 is refused", async () => {
+      await quiet(async () => {
+        const t = await setup();
+        await baseline(t.r.b, SUITE);
+        expect(t.r.b.baselineCrossChecks()).toEqual([]);
+      });
+      const before = process.env.LETHAL_V3_FRESH_SERVE_SAMPLES;
+      process.env.LETHAL_V3_FRESH_SERVE_SAMPLES = "yes";
+      try {
+        await expect(setup()).rejects.toThrow(/al-runner-v3-fresh-serve-samples-refused/);
+        process.env.LETHAL_V3_FRESH_SERVE_SAMPLES = "1";
+        await quiet(async () => {
+          const on = await setup();
+          await baseline(on.r.b, SUITE);
+          expect(on.r.b.baselineCrossChecks()).toHaveLength(1);
+        });
+      } finally {
+        if (before === undefined)
+          Reflect.deleteProperty(process.env, "LETHAL_V3_FRESH_SERVE_SAMPLES");
+        else process.env.LETHAL_V3_FRESH_SERVE_SAMPLES = before;
+      }
     });
   });
 });

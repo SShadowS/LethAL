@@ -5,6 +5,7 @@ import { judgeDaemonBaseline } from "../itest/alrunner-v3-legs";
 import {
   baselineSampleIds,
   compareBaselineAnswers,
+  compiledSampleOf,
   durationCouldMoveBudget,
   memoryBoundBytes,
   readCgroupMemory,
@@ -90,6 +91,20 @@ const cov = (perTest: Record<string, number[]>): V3CoverageRead => ({
     coverage: [{ file: "/a/Tfile", statements: lines.map((line) => ({ line, hits: 1 })) }],
   })),
   sums: "agree",
+});
+
+describe("R1606: the one sample that is compiled again", () => {
+  test("none of none; the same input gives the same one; over other inputs every planned one comes up", () => {
+    expect(compiledSampleOf([], "x")).toBeUndefined();
+    const planned = Array.from({ length: 12 }, (_, i) => 100 + i);
+    const of = (k: number) => compiledSampleOf(planned, ["source", k]);
+    const seen = new Set<number | undefined>();
+    for (let k = 0; k < 300; k += 1) {
+      expect(of(k)).toBe(of(k));
+      seen.add(of(k));
+    }
+    expect([...seen].sort()).toEqual(planned);
+  });
 });
 
 describe("R948: the cross-check's sample", () => {

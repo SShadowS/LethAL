@@ -71,12 +71,14 @@ import {
   AlRunnerV3ServeFallbackWarmupError,
   CARRY_SKIP_ENV,
   CARRY_WALK_ENV,
+  FRESH_SERVE_SAMPLES_ENV,
   KILL_CHECK_ALONE_ENV,
   KILL_CHECK_INCOMPLETE,
   REACH_PRUNE_ENV,
   UNIT_ORDER_ENV,
   V3_SINGLEINSTANCE_NOTE,
   readCarrySkip,
+  readFreshServeSamples,
   readKillCheckAlone,
   refusedReachedNoteOf,
 } from "./al-runner-v3-backend";
@@ -10075,6 +10077,7 @@ async function runSessionBody(
     [CARRY_WALK_ENV]: !carryWalk,
     [CARRY_SKIP_ENV]: !carrySkip,
     [KILL_CHECK_ALONE_ENV]: readKillCheckAlone(),
+    [FRESH_SERVE_SAMPLES_ENV]: readFreshServeSamples(),
   };
   reachTrace?.start();
   const caps = cfg.backend.capabilities();
@@ -11137,11 +11140,15 @@ async function runSessionBody(
   // PR-340: the carry-walk knob is in the digest only when OFF on al-runner-v3 (default on), so a walk-on
   // run keeps every digest; the same digest with the knob the other way names the store a change must refuse.
   const carryApplies = isLocalRunner(caps.kind);
-  // R1453: `LETHAL_V3_KILL_CHECK_ALONE`: in every digest of the run, and in its settings, only when on.
-  const killCheckAlone =
-    carryApplies && verdictSwitches[KILL_CHECK_ALONE_ENV]
+  // R1453, R1606: the opt-in switches: in every digest of the run, and in its settings, only when on.
+  const v3OptIns = {
+    ...(carryApplies && verdictSwitches[KILL_CHECK_ALONE_ENV]
       ? { v3KillCheckAlone: true as const }
-      : {};
+      : {}),
+    ...(carryApplies && verdictSwitches[FRESH_SERVE_SAMPLES_ENV]
+      ? { v3FreshServeSamples: true as const }
+      : {}),
+  };
   // PR-347: `refusedCutTail` (PR-297) is on unless `false`; the key is in the digest only when on. A backend with no such
   // getter (every other backend) has `undefined` here and never gets the key or the cross-flag search.
   const cutTailOn = cfg.backend.refusedCutTail === true;
@@ -11156,7 +11163,7 @@ async function runSessionBody(
   ) =>
     sessionFingerprint({
       ...fingerprintBase,
-      ...killCheckAlone,
+      ...v3OptIns,
       ...(ledgerOff ? { killLedgerOff: true as const } : {}), // PR-472
       ...(slowdownStop ? { tierSlowdownStop: true as const } : {}), // PR-466
       ...(cutTail ? { v3RefusedCutTail: true as const } : {}), // PR-297
@@ -11194,7 +11201,7 @@ async function runSessionBody(
           ...(reachPrune ? { v3ReachPrune: true } : {}),
           ...(!carryWalk ? { v3CarryWalkOff: true } : {}),
           ...(!carrySkip ? { v3CarrySkipOff: true } : {}),
-          ...killCheckAlone,
+          ...v3OptIns,
           ...(ledgerOffOn ? { killLedgerOff: true } : {}),
         }
       : undefined;
@@ -11208,7 +11215,7 @@ async function runSessionBody(
     resolvedOperators === undefined
       ? sessionFingerprint({
           ...fingerprintBase,
-          ...killCheckAlone,
+          ...v3OptIns,
           ...(cutTailOn ? { v3RefusedCutTail: true as const } : {}),
           ...(reachPrune ? { v3ReachPrune: true as const } : {}),
           ...(carryApplies && !carryWalk ? { v3CarryWalkOff: true as const } : {}),
@@ -14804,6 +14811,7 @@ async function runSessionBody(
         code: "test-files-changed-during-run",
         message: `[lethal] file(s) of the test project changed during this run: ${namesSample(testFilesChanged)}. It is not known which of its verdicts they decided, so \`--confirm-from\`, \`confirm-merge\`, \`--hybrid-from\` and \`hybrid-merge\` refuse this run (R1567). Leave these files alone until a run ends, and keep a file that changes by itself outside the project.`,
       });
+    const crossChecks = cfg.backend.baselineCrossChecks?.() ?? [];
     to({
       type: "session-finished",
       elapsedMs: totalMs,
@@ -14813,6 +14821,7 @@ async function runSessionBody(
       ...(historyTestApp?.packages !== undefined && !installedMovedInRun
         ? { dependencyPackages: historyTestApp.packages }
         : {}),
+      ...(crossChecks.length > 0 ? { baselineCrossChecks: crossChecks } : {}),
     });
   }
   // R1587: its closing events go into this report only, never into the stream: the session has not ended.

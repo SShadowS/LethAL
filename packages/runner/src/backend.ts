@@ -1,3 +1,4 @@
+import type { BaselineCrossCheck } from "./al-runner-v3-baseline-check";
 import type { V3EnvironmentChoice } from "./al-runner-v3-environment";
 import type { CompiledArtifact } from "./artifact";
 import type { IdRange } from "./client-coverage";
@@ -1372,6 +1373,9 @@ export interface ExecutionBackend {
 
   /** R1590, OPTIONAL: v3 said in this session that it runs .NET with the version of the nearest known BC build. */
   nearestDotnet?(): NearestDotnet | undefined;
+
+  /** OPTIONAL: how each baseline's cross-check samples were compared (v3, only when some had a second run instead of a second compile). */
+  baselineCrossChecks?(): readonly BaselineCrossCheck[];
 
   /**
    * R678, OPTIONAL: a batch's baseline came from a reused `--resume` snapshot (R192), so no

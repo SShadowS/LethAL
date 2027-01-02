@@ -45,6 +45,10 @@ each one, and [`ROADMAP.md`](ROADMAP.md) indexes them.
 - **al-runner v3: `LETHAL_V3_KILL_CHECK_ALONE=1`, off by default** (R1453). A kill is checked with its killing test alone first.
   If that does not confirm it, the check with the tests before it follows as before, and twice when the test had passed alone. A run
   with the setting and a run without it do not resume each other or lend each other verdicts.
+- **al-runner v3: `LETHAL_V3_FRESH_SERVE_SAMPLES=1`, off by default** (R1606). Of the test codeunits that LethAL runs twice to check a
+  baseline, only one always compiles the app again; the others may read a stored compile. Any difference runs the whole baseline again
+  in separate processes. The report's new optional field `baselineCrossChecks` names which one was compiled again. A run with the
+  setting and a run without it do not resume each other or lend each other verdicts.
 - **A reused verdict names the run that measured it** (R1550): `measuredIn` on a row that `--resume` took
   from an earlier run, with that run's id and start time, in the report and in the event stream. The section "SURVIVORS ON THE
   CHANGED LINES" says how many of the counted survivors were reused, and from which runs. They are counted as before.
@@ -208,6 +212,9 @@ each one, and [`ROADMAP.md`](ROADMAP.md) indexes them.
   - **Warnings and timing lines.** `resume-reusing-run` says how many of its verdicts are derived again. `resume-kills-measured-again` was
     wrong with more than one batch. `coverage-unplaceable` could count a mutant twice. "per covered mutant" in TIMING also counted
     errors that had no test to run, so the time was too low.
+- **al-runner v3: the warning `al-runner-v3-baseline-daemon-dropped` no longer says that no answer of the daemon is used when some are** (R1613).
+  With `"isolation": "auto"`, or from the second batch on, such answers can be in use already. The warning counts them, and the
+  drop does not change them.
 - **al-runner v3 with `LETHAL_V3_REACH_PRUNE=on` leaves no test out where LethAL's rule for `Sleep` applies** (R1607). The switch is off by
   default. On such a build a mutant could read `survived` with the switch on and `error` without it. Each batch now says so with the new
   warning `reach-prune-off`. No al-runner build that LethAL has gated needs that rule.
