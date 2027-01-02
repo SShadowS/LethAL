@@ -61,6 +61,7 @@ import {
   type AlRunnerV3Config,
   AlRunnerV3ResourceSelectorRefusedError,
   AlRunnerV3UnprovenBatchError,
+  CHECK_BESIDE_REQUEST_ENV,
   SERVE_TEST_ISOLATION,
   V3_REFUSED_NEARBY_TAG,
   V3_REFUSED_READER_TAG,
@@ -3178,6 +3179,93 @@ function logServeCounters(b: AlRunnerV3Backend, leg: "MOE" | "WRE"): void {
 }
 
 /**
+ * R1619, `WRE-CB`: the only place where the gate checks the files BESIDE a request. WRE's session on 2 lanes with the switch on.
+ * It must equal WRE's own report per mutant, with one check for each request, each of them still running when its request had
+ * left (else it measured nothing), and no check that failed: al-runner may write no file that the check reads.
+ */
+async function wreCheckBeside(scratch: string, unforced: SessionReport): Promise<void> {
+  const leg = "WRE-CB";
+  const dir = join(scratch, leg);
+  await mkdir(dir, { recursive: true });
+  const oracle = join(dir, "wre-unforced.report.json");
+  await writeFile(oracle, `${JSON.stringify(unforced, null, 2)}\n`);
+  const packagesDir = await microsoftDeps(dir);
+  // The real variable, as a user sets it, for the whole session: the run's key reads it too.
+  const was = process.env[CHECK_BESIDE_REQUEST_ENV];
+  process.env[CHECK_BESIDE_REQUEST_ENV] = "1";
+  let lanesMessage: string | undefined;
+  const failed: string[] = [];
+  let r: SessionReport;
+  let b: AlRunnerV3Backend;
+  try {
+    b = new AlRunnerV3Backend(
+      backendCfg({
+        instrumentedDir: join(dir, "backend"),
+        testDir: WRAPPED_TEST_DIR,
+        packagesDir,
+        bcVersion: SANDBOX_BC,
+        selectorObjectId: WRAPPED_SELECTOR_IDS.selectorId,
+        preprocessorSymbols: WRAPPED_SYMBOLS,
+        sourceProjectDir: WRAPPED_PROJECT_DIR,
+        transport: "serve-entries",
+        // As WRE-O1: with full packs in one window, one lane would take the whole leg.
+        testWindowMethods: 680,
+        packEntries: 64,
+        unitOrder: "manifest",
+      }),
+    );
+    // As in S1E-W2: a fixed memory reading, so both lanes start on every host.
+    b.seams.memoryReader = () => ({
+      usedBytes: 2 ** 30,
+      maxBytes: 32 * 2 ** 30,
+      source: "/sys/fs/cgroup/memory.max",
+    });
+    b.seams.classFilePath = () => "wre-check-beside-fixed";
+    b.seams.readTextFile = () => "other 0 8";
+    r = await session(
+      dir,
+      b,
+      {
+        projectDir: WRAPPED_PROJECT_DIR,
+        testDir: WRAPPED_TEST_DIR,
+        selectorIds: WRAPPED_SELECTOR_IDS,
+        preprocessorSymbols: WRAPPED_SYMBOLS,
+        workers: 2,
+      },
+      (e) => {
+        if (e.type === "warning" && e.code === "al-runner-v3-lanes-started")
+          lanesMessage ??= e.message;
+        if (e.type === "serve-daemon-closed" && e.reason === "request-failed")
+          failed.push(`lane ${e.lane ?? 0}`);
+      },
+    );
+  } finally {
+    if (was === undefined) Reflect.deleteProperty(process.env, CHECK_BESIDE_REQUEST_ENV);
+    else process.env[CHECK_BESIDE_REQUEST_ENV] = was;
+  }
+  assertLanesStarted(lanesMessage, 2);
+  await assertPerMutant(r, oracle, `${leg} vs unforced WRE`);
+  must(
+    r.v3Settings?.v3CheckBesideRequest === true,
+    `${leg}: the report's settings do not name the switch`,
+  );
+  const s = b.entriesStats();
+  const requests = s.warmups + s.prefetchRequests + s.liveRequests + s.coverageRequests;
+  console.log(
+    `  ${leg}: ${s.boundChecks} bound checks for ${requests} requests (warm-up ${s.warmups}, prefetch ${s.prefetchRequests}, live ${s.liveRequests}, coverage ${s.coverageRequests}), ${s.boundChecksBeside} beside their request, ${failed.length} failed request(s)`,
+  );
+  must(failed.length === 0, `${leg}: a request or its check failed: ${failed.join(", ")}`);
+  must(
+    requests > 2 && s.boundChecks === requests,
+    `${leg}: ${s.boundChecks} bound checks for ${requests} requests, pre-committed one each and more than 2`,
+  );
+  must(
+    s.boundChecksBeside === s.boundChecks,
+    `${leg}: ${s.boundChecksBeside} of ${s.boundChecks} checks still ran when their request had left, pre-committed all`,
+  );
+}
+
+/**
  * WR (R602): `sandbox-wrapped` whole, config symbol WRAPDEF, coverage ON. 102 mutants (R855: was 98): the 8
  * single-wrapper files score as `none` does (killer constant), and the four `WrappedArms` mutants (three before PR-209)
  * (the two-arm control, which the index has no rule for) read no-coverage with the refusal sentence.
@@ -4571,6 +4659,7 @@ async function main(): Promise<void> {
             throw new LegFailure(`WRE: ${e instanceof Error ? e.message : String(e)}`);
           }
           await wreLastWindowOrder(scratch, r);
+          await wreCheckBeside(scratch, r);
         } else if (leg === "WR") {
           const r = await legWR(scratch);
           try {

@@ -240,7 +240,8 @@ card demo is in [examples/gift-card/README.md](examples/gift-card/README.md#run-
 - **The file check beside the request, off by default** (R1619). Before each request to al-runner, LethAL reads your instrumented app and
   the tests again, to be sure that they are still what the compiler checked. With `LETHAL_V3_CHECK_BESIDE_REQUEST=1` that check runs while
   al-runner works on the request. No answer is used before its check has passed. If the check fails, the answer is thrown away and the run
-  stops, as it does without the setting. It is new, and not measured on a full run yet.
+  stops, as it does without the setting. The price: a file that is edited and changed back while the run goes on is missed more easily. It is
+  new, and not measured on a full run yet. A run with it cannot resume one without it.
 
 ## Quick start
 

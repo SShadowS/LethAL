@@ -520,6 +520,8 @@ export interface SessionFingerprintInput {
   readonly v3KillCheckAlone?: true;
   /** R1606: `LETHAL_V3_FRESH_SERVE_SAMPLES=1`. Only when on, so every default digest is unchanged. */
   readonly v3FreshServeSamples?: true;
+  /** R1619: `LETHAL_V3_CHECK_BESIDE_REQUEST=1`. Only when on, so every default digest is unchanged. */
+  readonly v3CheckBesideRequest?: true;
   /** PR-472: bcdev's fixed test order, the default since R1412. Absent in a run with the kill ledger and on every other backend. */
   readonly killLedgerOff?: true;
   /** PR-466: `--tier-slowdown-stop`. Only when on, so every default digest is unchanged. */
@@ -628,6 +630,7 @@ export function sessionFingerprint(input: SessionFingerprintInput): string {
     ...(input.v3CarrySkipOff === true ? { v3CarrySkipOff: true } : {}), // PR-410
     ...(input.v3KillCheckAlone === true ? { v3KillCheckAlone: true } : {}), // R1453
     ...(input.v3FreshServeSamples === true ? { v3FreshServeSamples: true } : {}), // R1606
+    ...(input.v3CheckBesideRequest === true ? { v3CheckBesideRequest: true } : {}), // R1619
     ...(input.killLedgerOff === true ? { killLedgerOff: true } : {}), // PR-472
     ...(input.tierSlowdownStop === true ? { tierSlowdownStop: true } : {}), // PR-466
     ...(input.hybrid !== undefined ? { hybrid: input.hybrid } : {}), // PR-556
