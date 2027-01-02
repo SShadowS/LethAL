@@ -232,6 +232,10 @@ card demo is in [examples/gift-card/README.md](examples/gift-card/README.md#run-
   names the one that was compiled again, and those that had a second run only. The price: an answer that al-runner gives only in the
   mode that stays running between requests (`serve`) is seen in that one codeunit, not in the others. The saving is not measured
   yet. A run with it cannot resume one without it.
+- **The file check beside the request, off by default** (R1619). Before each request to al-runner, LethAL reads your instrumented app and
+  the tests again, to be sure that they are still what the compiler checked. With `LETHAL_V3_CHECK_BESIDE_REQUEST=1` that check runs while
+  al-runner works on the request. No answer is used before its check has passed. If the check fails, the answer is thrown away and the run
+  stops, as it does without the setting. It is new, and not measured on a full run yet.
 
 ## Quick start
 

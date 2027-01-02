@@ -24,6 +24,8 @@ each one, and [`ROADMAP.md`](ROADMAP.md) indexes them.
 
 ### Added
 
+- **al-runner v3: `LETHAL_V3_CHECK_BESIDE_REQUEST=1`, off by default** (R1619). The check that the app and the tests are still the ones the
+  compiler checked runs while al-runner works on the request, not before it. No answer is used before its check has passed.
 - **al-runner v3: the `serve-entries` line at the end of a run counts the rows behind a kept refusal** (R1072): the tests that ran in the same request after
   one that al-runner refused, on a process that LethAL goes on using. It says how many could be compared with the baseline and how many differ.
 - **al-runner v3: `LETHAL_V3_PREFETCH_STEPS=doubling`, off by default** (R1453). A mutant's covering test codeunits go out in steps of
