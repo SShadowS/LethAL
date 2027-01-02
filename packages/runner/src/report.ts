@@ -757,7 +757,7 @@ export const CAVEAT_INTERPRETATIONS: Record<Caveat, Interpretation> = {
   "untargeted-triggers": {
     meaning:
       "Some TABLE trigger mutants took `coverageFilter`'s FALLBACK 2 — coverage placed them " +
-      "nowhere at all, so every green test ran against them.",
+      "nowhere at all, so every green test counts as covering them.",
     entailedNegative:
       "NOT a defect on its own: a genuinely unreachable-by-coverage trigger SHOULD run " +
       "everything rather than be dropped as `no-coverage`. It is a number to pin, and a rise " +
@@ -2669,6 +2669,11 @@ export interface SessionReport {
     readonly runId: number;
     readonly carriedMutants: number;
     /**
+     * R1617: verdicts that were carried and then became an `error`, because this run lost their batch (a lost lease, for
+     * example). They are not in `carriedMutants`. Absent when there are none.
+     */
+    readonly carriedThenLost?: number;
+    /**
      * R53: mutants NOT re-run because a prior run's execution of them stranded the tier. See
      * `STRANDED_SKIP_INTERPRETATION` for what a non-zero value means to a reader.
      */
@@ -3071,7 +3076,19 @@ export interface SessionReport {
       readonly line?: number;
       readonly markReason?: string;
     }>;
-    /** Marks this run REFUTED: the mutant did not survive. */
+    /**
+     * R1617: marks on a mutant that ended as an `error`. Nothing was measured, so the run says nothing for or against the
+     * mark. `why` is the row's `cause` and `failureNote`. Always written by this build; a report from before R1617 has no
+     * such list, and holds these marks in `contradicted`.
+     */
+    readonly notJudged?: ReadonlyArray<{
+      readonly batchIndex: number;
+      readonly mutantCode: string;
+      readonly key: string;
+      readonly reason: string;
+      readonly why: string;
+    }>;
+    /** Marks this run REFUTED: the mutant was killed, or no test reached it (`no-coverage`, R172). */
     readonly contradicted: ReadonlyArray<{
       /** R231: as in `matched`. */
       readonly batchIndex: number;
@@ -3535,8 +3552,8 @@ export interface MutantOutcome {
   readonly equivalenceRisk?: string;
   /** C02-01. The reader's mark whose key equals this row's R166 identity, on a `survived` or
    *  `known-survivor` row (the rule `readerMarkedEquivalent.matched` uses). Absent: no mark
-   *  matched, or the run had no marks file. A mark on any other verdict stays in `contradicted`
-   *  and never appears here. `reason` is the reader's own words. */
+   *  matched, or the run had no marks file. A mark on any other verdict is in `contradicted`, or in
+   *  `notJudged` for an `error` (R1617), and never appears here. `reason` is the reader's own words. */
   readonly readerMark?: { readonly key: string; readonly reason: string };
   readonly startIndex: number;
   readonly endIndex: number;
@@ -4443,6 +4460,19 @@ export function buildReport(statics: FoldStatics, events: readonly RunEvent[]): 
         reason: c.reason,
         verdict: c.verdict,
       })),
+      notJudged: [...marked.notJudged].sort(byBatchThenCode).map((m) => {
+        const row = mutants.find(
+          (x) => x.batchIndex === m.batchIndex && x.mutantCode === m.mutantCode,
+        );
+        const why = [row?.cause, row?.failureNote].filter((x) => x !== undefined).join(": ");
+        return {
+          batchIndex: m.batchIndex,
+          mutantCode: m.mutantCode,
+          key: m.key,
+          reason: m.reason,
+          why: why === "" ? "no reason recorded" : why,
+        };
+      }),
       refused: [...marked.refused]
         .sort((a, b) => (a.key < b.key ? -1 : a.key > b.key ? 1 : 0))
         .map((r) => ({
@@ -5320,41 +5350,21 @@ function summarizeRunnerContexts(
 }
 
 /**
- * R206: the banner's error breakdown. `counts.unstable` keeps counting `unstable` alone; the four
- * R206 causes are listed beside it when non-zero, so a run full of them does not read
- * `error N [unstable 0]`. R-204b adds `stop-outcome-unconfirmed`, the error a stop leaves behind
- * when its group's answer arrived but could not be used (R665). R514 adds `reused-budget-stale`, R516 `timeout-unconfirmed`,
- * R534 `runner-test-error` and `runner-refused`, R577 `kill-not-reproduced`, R658 `confirm-stopped`,
- * R688 `test-discovery-failed`, R1131 `workdate-changed`.
+ * R206, R1617: what the `error` rows of the score line are, by cause. `unstable` is always named; every other cause when it
+ * has a row, and the rows without a cause last, so the bracket adds up to `counts.errors`.
  */
 function errorBreakdown(r: SessionReport): string {
-  const named: MutantErrorCause[] = [
-    "session-reused",
-    "warm-prefix-unstable",
-    "warm-timeout-unconfirmed",
-    "warm-confirmation-incomplete",
-    "stop-outcome-unconfirmed",
-    "completion-unread",
-    "reused-budget-stale",
-    "timeout-unconfirmed",
-    "runner-test-error",
-    "runner-refused",
-    "kill-not-reproduced",
-    "confirm-stopped",
-    "test-discovery-failed",
-    "workdate-changed",
-    "left-out-test-reach",
-    "client-kill-unreached",
-    "client-activation-unknown",
-    "client-run-failed",
-    "prune-unchecked",
-  ];
-  const parts: string[] = [];
-  for (const cause of named) {
-    const n = r.mutants.filter((m) => m.cause === cause).length;
-    if (n > 0) parts.push(`, ${cause} ${n}`);
+  const byCause = new Map<string, number>([["unstable", 0]]);
+  let noCause = 0;
+  for (const m of r.mutants) {
+    if (m.verdict !== "error") continue;
+    if (m.cause === undefined) noCause += 1;
+    else byCause.set(m.cause, (byCause.get(m.cause) ?? 0) + 1);
   }
-  return parts.join("");
+  const [unstable = "", ...rest] = [...byCause].map(([cause, n]) => `${cause} ${n}`);
+  return [unstable, ...rest.sort(), ...(noCause > 0 ? [`no cause named ${noCause}`] : [])].join(
+    ", ",
+  );
 }
 
 /**
@@ -5555,9 +5565,8 @@ export function renderConsole(r: SessionReport, reportPath?: string): string {
   lines.push(
     `score: ${scoreText}  ` +
       `(killed ${r.counts.killed}, survived ${r.counts.survived}, no-coverage ${r.counts.noCoverage}, ` +
-      `deadline-exceeded ${r.counts.deadlineExceeded}, ` +
       `timeout-killed ${r.counts.timeoutKilled}, known-survivor ${r.counts.knownSurvivors}, ` +
-      `error ${r.counts.errors} [unstable ${r.counts.unstable}${errorBreakdown(r)}])`,
+      `error ${r.counts.errors} [${errorBreakdown(r)}])`,
   );
   const ranNothing = r.mutants.filter((m) => m.ranNothing === true).length;
   if (ranNothing > 0)
@@ -5864,6 +5873,17 @@ export function renderConsole(r: SessionReport, reportPath?: string): string {
         );
       }
     }
+    const notJudged = e.notJudged ?? [];
+    if (notJudged.length > 0) {
+      lines.push(
+        `EQUIVALENCE MARKS NOT JUDGED IN THIS RUN: ${notJudged.length} marked mutant(s) ended as an error, so nothing was measured that speaks for or against the mark. Keep each mark (R1617):`,
+      );
+      for (const m of notJudged) {
+        lines.push(
+          `  ${mutantRef(m.batchIndex, m.mutantCode)}: ${m.why.split("\n")[0]?.slice(0, 200)} — marked "${m.reason}"`,
+        );
+      }
+    }
     const refused = e.refused ?? [];
     if (refused.length > 0) {
       lines.push(
@@ -5947,9 +5967,13 @@ export function renderConsole(r: SessionReport, reportPath?: string): string {
         // R1505: with a shaped kill the count can be 0 although verdicts were carried and then replaced.
         (r.shapedRecheck?.killed ?? 0) > 0
           ? " A carried survivor that the shaped-survivor recheck killed is not in this number: that kill is this run's own."
-          : r.resumedFrom.carriedMutants === 0
+          : r.resumedFrom.carriedMutants === 0 && r.resumedFrom.carriedThenLost === undefined
             ? " Nothing was actually carried — the prior run had no reusable verdict, so this run measured everything itself."
             : ""
+      }${
+        r.resumedFrom.carriedThenLost !== undefined
+          ? ` ${r.resumedFrom.carriedThenLost} more verdict(s) were carried and then lost with their batch: those mutants are errors in this report (R1617).`
+          : ""
       }${
         // R53: stated separately from the carried count, because it is the opposite kind of fact —
         // these mutants have NO verdict from either run and must not be read as covered.
@@ -6309,7 +6333,7 @@ export function renderConsole(r: SessionReport, reportPath?: string): string {
   }
   if (r.untargetedTriggerCount > 0) {
     lines.push(
-      `COVERAGE FALLBACK: ${r.untargetedTriggerCount} table trigger mutant(s) coverage could place nowhere — each was run against every green test rather than against an attributed set.`,
+      `COVERAGE FALLBACK: ${r.untargetedTriggerCount} table trigger mutant(s) coverage could place nowhere, so every green test counts as covering each of them, rather than an attributed set.`,
     );
   }
   const unreached = unreachedTableLine(r.mutants);

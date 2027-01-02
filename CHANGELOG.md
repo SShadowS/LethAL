@@ -196,6 +196,18 @@ each one, and [`ROADMAP.md`](ROADMAP.md) indexes them.
 
 ### Fixed
 
+- **The numbers in a report and on the console were compared with the rows they count, and the wrong ones are corrected** (R1617). No
+  verdict and no score was wrong, and none changes:
+  - **A run that lost a batch** (a lost lease, for example) still counted that batch's rows as carried from the older run, and as mutants
+    that coverage could not place. They are errors now in every count. `resumedFrom.carriedThenLost` says how many carried verdicts were
+    lost.
+  - **An equivalence mark is not contradicted by an `error`.** Nothing was measured, so the mark is listed in the new
+    `readerMarkedEquivalent.notJudged` with the reason. Keep such a mark.
+  - **The score line adds up.** `deadline-exceeded` stood beside `error` and was also counted in it. Now every cause of an error stands in
+    its bracket, also the ones that were never printed there, and the errors without a cause as `no cause named`.
+  - **Warnings and timing lines.** `resume-reusing-run` says how many of its verdicts are derived again. `resume-kills-measured-again` was
+    wrong with more than one batch. `coverage-unplaceable` could count a mutant twice. "per covered mutant" in TIMING also counted
+    errors that had no test to run, so the time was too low.
 - **al-runner v3 with `LETHAL_V3_REACH_PRUNE=on` leaves no test out where LethAL's rule for `Sleep` applies** (R1607). The switch is off by
   default. On such a build a mutant could read `survived` with the switch on and `error` without it. Each batch now says so with the new
   warning `reach-prune-off`. No al-runner build that LethAL has gated needs that rule.

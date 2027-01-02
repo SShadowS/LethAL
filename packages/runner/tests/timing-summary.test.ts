@@ -221,6 +221,26 @@ describe("PR-100: foldTiming", () => {
     expect(one).toContain("per covered mutant: 10.00 s (1 scored with coverage");
     const two = foldTiming([...base, scored("killed"), scored("survived")]);
     expect(two).toContain("per covered mutant: 5.00 s (2 scored");
+    // R1617. Red: count an `error` that had no test to run. One that ran its tests counts.
+    const error = (mutantId: string, coveringTests: string[]) =>
+      ev({
+        type: "mutant-scored",
+        verdict: "error",
+        batchIndex: 0,
+        mutant: { mutantId },
+        coveringTests,
+      });
+    const three = foldTiming([
+      ...base,
+      scored("killed"),
+      error("E1", []),
+      error("E2", ["T.A"]),
+      // Its batch was sent again, and then it ran.
+      error("E3", []),
+      error("E3", ["T.A"]),
+      phase("mutants", 2_000),
+    ]);
+    expect(three).toContain("per covered mutant: 4.00 s (3 scored");
   });
 
   test("a mutant scored again after batch-invalidated counts once, by its last verdict", () => {

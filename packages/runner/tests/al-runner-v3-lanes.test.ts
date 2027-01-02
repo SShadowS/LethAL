@@ -677,7 +677,7 @@ describe("the parallel gate: refusals and the memory hold", () => {
     expect(g.b.affordableLanes(6)).toBe(4);
     expect(g.notices).toHaveLength(1);
     expect(g.notices[0]).toContain("al-runner-v3-lane-memory-fit");
-    expect(g.notices[0]).toContain("6 lanes asked, 4 started");
+    expect(g.notices[0]).toContain("6 lanes asked, at most 4 started");
     expect(g.notices[0]).toContain("rule: cgroup");
     expect(gated({ peakGiB: 2, usedGiB: 20, maxGiB: 32 }).b.affordableLanes(3)).toBe(3);
     expect(gated({ peakGiB: 2, usedGiB: 31, maxGiB: 32 }).b.affordableLanes(5)).toBe(1);

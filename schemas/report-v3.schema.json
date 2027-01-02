@@ -2864,6 +2864,9 @@
         "carriedMutants": {
           "type": "number"
         },
+        "carriedThenLost": {
+          "type": "number"
+        },
         "skippedStranded": {
           "type": "number"
         },
@@ -3553,6 +3556,37 @@
                 "type": "number"
               },
               "markReason": {
+                "type": "string"
+              }
+            }
+          }
+        },
+        "notJudged": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "batchIndex",
+              "mutantCode",
+              "key",
+              "reason",
+              "why"
+            ],
+            "properties": {
+              "batchIndex": {
+                "type": "number"
+              },
+              "mutantCode": {
+                "type": "string"
+              },
+              "key": {
+                "type": "string"
+              },
+              "reason": {
+                "type": "string"
+              },
+              "why": {
                 "type": "string"
               }
             }

@@ -1086,6 +1086,15 @@ describe("foldEvents, R231: unplaceable mutants are qualified by batch", () => {
       unplaceableCount: 1,
       unplaceableMutants: ["M0001"],
     });
+    // R1617: only a row that reads no-coverage at the end is in the list.
+    const row = (batchIndex: number): RunEventInput => ({
+      type: "mutant-scored",
+      mutant: mutant("M0001"),
+      verdict: "no-coverage",
+      batchIndex,
+      durationMs: 0,
+      coveringTests: [],
+    });
     const [generated] = baseEvents();
     if (generated === undefined) throw new Error("baseEvents is empty");
     const folded = foldEvents(
@@ -1094,8 +1103,10 @@ describe("foldEvents, R231: unplaceable mutants are qualified by batch", () => {
         generated,
         { type: "baseline-batch-finished", batchIndex: 0, verdicts: pass },
         split(0),
+        row(0),
         { type: "baseline-batch-finished", batchIndex: 1, verdicts: pass },
         split(1),
+        row(1),
         { type: "session-finished", elapsedMs: 1 },
       ]),
     );

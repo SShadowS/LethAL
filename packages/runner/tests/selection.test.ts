@@ -1306,10 +1306,10 @@ describe("R-384: coverageFilter's warn parameter", () => {
       coverageFilter(mutants, index, [t1, t2], undefined, false);
       expect(warnSpy.mock.calls.map((c) => c.length)).toEqual([1, 1]);
       expect(String(warnSpy.mock.calls[0]?.[0])).toBe(
-        "[lethal] 1 table trigger mutant(s) could not be coverage-matched (no green test reported executing anything in that table, and no trigger is nameable at member level) — running each against all 2 green test(s).",
+        "[lethal] 1 table trigger mutant(s) could not be coverage-matched (no green test reported executing anything in that table, and no trigger is nameable at member level), so all 2 green test(s) count as covering each.",
       );
       expect(String(warnSpy.mock.calls[1]?.[0])).toBe(
-        '[lethal] 1 mutant(s) are reported no-coverage because coverage saw their object execute a member it could not NAME, not because nothing executed them (R175). That is a limit of LethAL\'s attribution, NOT a statement that your tests miss this code. Re-run with coverage off to score them (bcdev: "coverageMode": "none"; al-runner-v3: "alRunnerV3": {"coverage": "none"}): it runs every mutant against every green test and uses no attribution at all.',
+        '[lethal] 1 mutant(s) are reported no-coverage (or error, where a test that did not pass reaches them) because coverage saw their object execute a member it could not NAME, not because nothing executed them (R175). That is a limit of LethAL\'s attribution, NOT a statement that your tests miss this code. Re-run with coverage off to score them (bcdev: "coverageMode": "none"; al-runner-v3: "alRunnerV3": {"coverage": "none"}): it runs every mutant against every green test and uses no attribution at all.',
       );
     } finally {
       warnSpy.mockRestore();

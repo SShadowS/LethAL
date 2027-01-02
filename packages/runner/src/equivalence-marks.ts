@@ -38,8 +38,10 @@ import { twinSiteOf } from "./selection";
  *   `--only`, `--lines` or a repaired header can hand the key to another twin. A mark carries its
  *   proof (`numberingDigest`, `file`, `fileSingleton`, printed by `lethal explain`) and is matched
  *   only under rule 1 or rule 2 (`applyEquivalenceMarks`); anything else stays a survivor.
- * - **contradicted** — the mark names a mutant that this run KILLED. Someone stated that no test
- *   could distinguish this mutant, and a test just did. **That is a decidable check on a human
+ * - **not judged** (R1617) — the mark names a mutant whose row is an `error`. Nothing was measured, so
+ *   the run says nothing for or against the mark, and the mark stays as it is.
+ * - **contradicted** — the mark names a mutant that did not survive. R172 counts `no-coverage` here too.
+ *   For a kill: someone stated that no test could distinguish this mutant, and a test just did. **That is a decidable check on a human
  *   claim, and it is the only part of this feature that can prove anything.** It is reported
  *   loudly, and the kill stands: the verdict is the measurement and the mark is the opinion.
  */
@@ -211,7 +213,7 @@ export interface ContradictedMark {
   readonly reason: string;
   readonly batchIndex: number;
   readonly mutantCode: string;
-  /** The verdict that contradicts the mark — a kill, or anything else that is not a survival. */
+  /** The verdict that contradicts the mark: a kill or `no-coverage` (R172), never `error` (R1617). */
   readonly verdict: string;
 }
 
@@ -219,6 +221,8 @@ export interface EquivalenceMarkReport {
   readonly matched: readonly MatchedMark[];
   readonly stale: readonly EquivalenceMark[];
   readonly contradicted: readonly ContradictedMark[];
+  /** R1617: marks on a mutant whose row is an `error`: nothing was measured. */
+  readonly notJudged: readonly MatchedMark[];
   /** R443: marks that could not prove they name the mutant they were written for. */
   readonly refused: readonly RefusedMark[];
 }
@@ -486,6 +490,7 @@ export function applyEquivalenceMarks(
   const matched: MatchedMark[] = [];
   const stale: EquivalenceMark[] = [];
   const contradicted: ContradictedMark[] = [];
+  const notJudged: MatchedMark[] = [];
   const refused: RefusedMark[] = [];
   const refuse = (mark: EquivalenceMark, reason: MarkRefusalReason): void => {
     refused.push({
@@ -543,8 +548,8 @@ export function applyEquivalenceMarks(
       refuse(mark, "member-changed");
       continue;
     }
-    if (SURVIVING_VERDICTS.has(hit.verdict)) {
-      matched.push({
+    if (SURVIVING_VERDICTS.has(hit.verdict) || hit.verdict === "error") {
+      (hit.verdict === "error" ? notJudged : matched).push({
         key: hit.identity,
         reason: mark.reason,
         batchIndex: hit.batchIndex,
@@ -560,11 +565,13 @@ export function applyEquivalenceMarks(
       verdict: hit.verdict,
     });
   }
-  return { matched, stale, contradicted, refused };
+  return { matched, stale, contradicted, notJudged, refused };
 }
 
 /** The console lines for a marks result. Empty when there is nothing to say. */
-export function equivalenceMarkWarnings(report: EquivalenceMarkReport): string[] {
+export function equivalenceMarkWarnings(
+  report: Omit<EquivalenceMarkReport, "notJudged">,
+): string[] {
   const lines: string[] = [];
   if (report.contradicted.length > 0) {
     lines.push(
