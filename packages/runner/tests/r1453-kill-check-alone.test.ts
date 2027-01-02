@@ -388,7 +388,7 @@ describe("LETHAL_V3_KILL_CHECK_ALONE: the scorer names another failing test than
   });
 });
 
-// R1606's switch is beside it: both are opt-in and change how a verdict is reached.
+// R1606's and R1619's switches are beside it: all are opt-in and change how a verdict is reached.
 for (const [ENV, setting, tag, refusal] of [
   [
     "LETHAL_V3_KILL_CHECK_ALONE",
@@ -401,6 +401,12 @@ for (const [ENV, setting, tag, refusal] of [
     "v3FreshServeSamples",
     "fresh-serve-samples",
     /al-runner-v3-fresh-serve-samples-refused/,
+  ],
+  [
+    "LETHAL_V3_CHECK_BESIDE_REQUEST",
+    "v3CheckBesideRequest",
+    "check-beside-request",
+    /al-runner-v3-switch-refused: LETHAL_V3_CHECK_BESIDE_REQUEST/,
   ],
 ] as const)
   test(`${ENV} is in the run's fingerprint and its settings, so no resume crosses it`, async () => {

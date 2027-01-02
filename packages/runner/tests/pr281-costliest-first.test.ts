@@ -13,7 +13,6 @@ import {
   REACH_PRUNE_ENV,
   UNIT_ORDER_ENV,
   type V3DaemonClose,
-  readEarlyLastBlocks,
   readUnitOrder,
 } from "../src/al-runner-v3-backend";
 import type {
@@ -121,12 +120,6 @@ describe("PR-281: the knob", () => {
       );
   });
 
-  test("R1447: LETHAL_V3_EARLY_LAST_BLOCKS is off when unset or empty, on with 1; anything else is refused by name", () => {
-    expect([undefined, "", "1"].map((v) => readEarlyLastBlocks(v))).toEqual([false, false, true]);
-    for (const bad of ["0", "on", "true", " 1"])
-      expect(() => readEarlyLastBlocks(bad)).toThrow(/^lethal-v3-early-last-blocks-refused: /);
-  });
-
   // Red: return false from the backend's `earlyLastBlocks`; leave the notice out.
   test("R1447: the variable reaches the backend, and a line says when another order makes it do nothing", async () => {
     const was = [EARLY_LAST_BLOCKS_ENV, UNIT_ORDER_ENV].map((k) => [k, process.env[k]] as const);
@@ -155,7 +148,7 @@ describe("PR-281: the knob", () => {
 
   test.each([
     [UNIT_ORDER_ENV, /lethal-v3-unit-order-refused/],
-    [EARLY_LAST_BLOCKS_ENV, /lethal-v3-early-last-blocks-refused/],
+    [EARLY_LAST_BLOCKS_ENV, /al-runner-v3-switch-refused: LETHAL_V3_EARLY_LAST_BLOCKS is "banana"/],
   ] as const)("a bad %s refuses at construction, before any run", async (env, refusal) => {
     const was = process.env[env];
     process.env[env] = "banana";

@@ -107,6 +107,8 @@ describe("R1619: with the switch", () => {
       expect(s.boundChecks).toBe(
         s.warmups + s.prefetchRequests + s.liveRequests + s.coverageRequests,
       );
+      // Red: await the check before the request leaves, or count with the switch off.
+      expect(s.boundChecksBeside).toBe(on === true ? s.boundChecks : 0);
       const root = JSON.stringify(r.root).slice(1, -1);
       return {
         outcome,

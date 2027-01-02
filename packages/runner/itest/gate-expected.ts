@@ -494,6 +494,13 @@ export const GATE_WARNINGS: Readonly<Record<string, readonly string[]>> = {
   // PR-209 amendment 4 (§0e items 1 and 3): L1, MO and MOE run `--profile slim`, which flags itself.
   "al-runner-v3/L1": ["operator-narrowed-run", "oversized-batch"],
   "al-runner-v3/MO": ["operator-narrowed-run"],
+  // R1619: WRE on 2 lanes with the file check beside the request: WRE's own set and the lanes notice.
+  "al-runner-v3/WRE-CB": [
+    "al-runner-v3-lanes-started",
+    "compiled-out-sites",
+    "coverage-refused-mutants",
+    "coverage-refused-object",
+  ],
   // R918: MO and WR on serve-entries, expected to warn exactly as their one-shot legs do.
   "al-runner-v3/MOE": ["operator-narrowed-run"],
   "al-runner-v3/WRE": ["compiled-out-sites", "coverage-refused-mutants", "coverage-refused-object"],
