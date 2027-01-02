@@ -2097,8 +2097,10 @@ export async function generateMutationSet(
     // not a project score.
     const usedOnly = (options.only ?? []).length > 0;
     const usedExclude = (options.exclude ?? []).length > 0;
+    // `options.exclude` holds the config's `exclude` list too (`resolveExclude`), so the text names both (R1615).
+    const exclude = '--exclude (or "exclude" in the config)';
     const flag =
-      usedOnly && usedExclude ? "--only with --exclude" : usedExclude ? "--exclude" : "--only";
+      usedOnly && usedExclude ? `--only with ${exclude}` : usedExclude ? exclude : "--only";
     warn(
       "only-narrowed-run",
       `[lethal] ${flag} narrowed this run to ${entries.length - leftOut}/${entries.length} .al file(s); ${leftOut} file(s) contributed no mutants. The score below covers the narrowed set ONLY — it is not a project score.`,
@@ -6836,7 +6838,7 @@ function resolveResume(
         : ""
     }${
       index.timeoutKilledRows > 0
-        ? ` ${index.timeoutKilledRows} prior 'timeout-killed' verdict(s) will be re-executed: one is carried only into a session with --stop-hung-sessions (R53).`
+        ? ` ${index.timeoutKilledRows} prior 'timeout-killed' verdict(s) will be re-executed: without --stop-hung-sessions none is carried (R53).`
         : ""
     }${
       index.knownSurvivorRows > 0

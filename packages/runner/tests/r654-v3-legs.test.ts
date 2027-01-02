@@ -42,9 +42,12 @@ describe("R857: the warning says state can carry over", () => {
     expect(AL_RUNNER_V3_NOT_AUTHORITATIVE).toMatch(/work date.*SingleInstance/);
   });
 
-  // PR-34: two Filter Tokens mutants survived on v3 and were killed on BC because v3's clock is fixed at noon (#8161).
-  test("it names the fixed 12:00:00 clock and what it does to a verdict (PR-34, #8161)", () => {
-    expect(AL_RUNNER_V3_NOT_AUTHORITATIVE).toMatch(/test clock starts at 12:00:00 UTC/);
+  // R1051: two Filter Tokens mutants survived on v3 and were killed on BC because v3's clock then started at noon (#8161).
+  // R1615: the start moved off noon, so the text names the build each start was read on.
+  test("it names the fixed start of the clock, the build it was read on, and what it does to a verdict (#8161)", () => {
+    expect(AL_RUNNER_V3_NOT_AUTHORITATIVE).toContain(
+      "measured on edge fae476988, it starts at 12:34:56.789 UTC",
+    );
     expect(AL_RUNNER_V3_NOT_AUTHORITATIVE).toMatch(/#8161/);
     expect(AL_RUNNER_V3_NOT_AUTHORITATIVE).toMatch(/survives where BC kills it/);
   });

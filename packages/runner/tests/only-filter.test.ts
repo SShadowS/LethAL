@@ -354,9 +354,9 @@ describe("generateMutationSet — --exclude removes files from the mutant set", 
   // R1615: the warning counts every file the caller left out, by either flag.
   test.each([
     ["--only", { only: ["**/Logic*", "**/Pricing*"] }, "2/3", 1],
-    ["--exclude", { exclude: ["**/Other*"] }, "2/3", 1],
+    ['--exclude (or "exclude" in the config)', { exclude: ["**/Other*"] }, "2/3", 1],
     [
-      "--only with --exclude",
+      '--only with --exclude (or "exclude" in the config)',
       { only: ["**/Logic*", "**/Pricing*"], exclude: ["**/Pricing*"] },
       "1/3",
       2,

@@ -1268,7 +1268,7 @@ RUN — required
                              refused by name (al-runner-v2-retired, R654)
 
 RUN — scope. These bound cost. A flag that leaves out TESTS can change a verdict (--tests-only,
-  --exclude-test); one that selects mutants cannot.
+  --exclude-test), and so can a BC run without --keep-company-tests. One that selects mutants cannot.
   --only <glob>              only these files contribute mutants (repeatable). Every file is still
                              parsed, compiled and published — this selects mutants, not sources
   --exclude <glob>           these files contribute NO mutants (repeatable). The complement of
@@ -1388,7 +1388,8 @@ RUN — cost and recovery
                              max(60 s, 20 x the largest green baseline test + 5 s), R954). The budget is
                              max(2 x that test's baseline, this). On al-runner-v3 a mutant that
                              exceeds it is stopped, and timeout-killed once that is confirmed. On a BC
-                             server it quarantines the run, unless --stop-hung-sessions is given.
+                             server it quarantines the run, unless --stop-hung-sessions (bcdev only)
+                             stops the session.
                              On a BC server it is at most ${bcBudgetCapMs(STOP_GRACE_MS)} ms (R1296): a larger value is
                              refused, and a larger derived budget is capped, with a warning
   --time-budget <seconds>    stop scheduling once the session has run this long: work in flight ends,
@@ -1452,13 +1453,14 @@ RUN — cost and recovery
                              test codeunit in a /cs client session, by default with coverage OFF (a
                              survivor may then be a mutant no test reached; the report carries the
                              client-no-coverage caveat). Needs LethAL Control 1.0.0.32 and
-                             "webClientBaseUrl" in the config's bcdev section. Refuses
-                             --stop-hung-sessions, --resume, --exclude-test, --workers above 1 and a
-                             run whose tests write the Company table (unless --keep-company-tests). Needs the client driver: build it
-                             with scripts/build-client-driver.ts, or name it in the config's
-                             bcdev.clientDriverPath. Coverage is a second
-                             switch, "coverageMode": "client-fenced" in the config; experimental: a
-                             download cut between two rows is not noticed (R1256)
+                             "webClientBaseUrl" in the config's bcdev section, and the client driver:
+                             build it with scripts/build-client-driver.ts, or name it in
+                             bcdev.clientDriverPath. Refuses by name --stop-hung-sessions, --resume,
+                             --exclude-test, --workers above 1, an envTool config, a run whose tests
+                             write the Company table (unless --keep-company-tests), and others.
+                             Coverage is a second switch, "coverageMode": "client-fenced" in the
+                             config; experimental: a download cut between two rows is not noticed
+                             (R1256)
   --tier-slowdown-stop       bcdev only. STOP the session when the BC tier slows down: the median
                              passing test of the last 60 minutes (50 rows or more, the window full)
                              runs at 2.5x its baseline own duration or more while the host's CPU
@@ -1540,9 +1542,9 @@ DOCTOR — the config, the tools and the server, read-only, all at once (R109)
   problems finds all of them in one round-trip instead of one slow retry per fix.
   --config <path>            lethal.config.json; its bcdev, envTool and alRunnerV3 sections say what
                              is checked
-  --project <dir>            optional; the app under test. Without it the checks that read its
-                             app.json are skipped (dependencies in the package cache and on the
-                             server, text search). Also read for its .vscode/launch.json when
+  --project <dir>            optional; the app under test. Without it the checks that read the
+                             project are left out (dependencies in the package cache and on the
+                             server, text search, .NET probing paths). Also read for its .vscode/launch.json when
                              alRunnerV3.environment is not set, and for {projectDir} in envTool
   --tests <dir>              optional; the test project. Adds 'test-app-present': its app id is
                              installed on the server. 'alc-runtime' runs whenever the config names
@@ -1567,10 +1569,10 @@ EXPLAIN — what a finished report MEANS, as JSON on stdout
   trigger on al-runner-v3 the changed line. With false, read 'reach': 'reached-unnoticed' means that
   the statement did run; any other value means it may be no finding at all. Each caveat, error
   cause and tool condition arrives with the same interpretation the source constant carries, plus a
-  'basis' pointing at the evidence. The output's own 'contract' block states what is versioned and what is not — read that
-  rather than a summary here, which would be a second copy free to drift from it. A report from
-  another schema version, or carrying a value this build cannot interpret, is REFUSED rather than
-  explained with the unrecognised value dropped.
+  'basis' pointing at the evidence. The output's own 'contract' block states what is versioned and
+  what is not — read that rather than a summary here, which would be a second copy free to drift
+  from it. A report from another schema version, or carrying a value this build cannot interpret, is
+  REFUSED rather than explained with the unrecognised value dropped.
   --top <n>                  keep at most n survivors. Without it you get every survivor in report
                              order; with it the list is RANKED by how much evidence each row
                              carries (reached-unnoticed first, then execution-proven, then the
@@ -1688,7 +1690,8 @@ EXIT CODES
   0 ok   1 error   ${QUARANTINED_EXIT_CODE} quarantined (the run refused to vouch for its own verdicts)
   ${NOTHING_SCORED_EXIT_CODE} nothing scored (every mutant errored; the run measured nothing)
   ${TIME_BUDGET_EXIT_CODE} stopped before the end: --time-budget, a stop signal, the memory or daemon guard, or
-    --tier-slowdown-stop. The report is partial; its first lines say which, and how to go on
+    --tier-slowdown-stop. The report is partial, unless the stop came after the last mutant. The
+    lines below the score say which stop it was, and how to go on
   ${NO_MUTABLE_LINES_EXIT_CODE} no mutable lines (--lines or --changed-since kept no mutation site; nothing ran, no report is written),
     or --changed-tests found no changed test, or none that decides anything
   ${SURVIVORS_ON_CHANGED_LINES_EXIT_CODE} survivors on the changed lines (--fail-on-survivors; a survivor that al-runner-v3 caveats is listed apart and does not count; 3, 4, 7 and 10 win)
@@ -2509,8 +2512,8 @@ export function parseCliConfig(argv: readonly string[]): CliConfig {
     if (reportPath === undefined || reportPath === "") {
       throw new Error(
         "missing required <report.json> (the finished report to explain, e.g. the file a run " +
-          "wrote with --out). `lethal explain` reads only that file — no server, database or " +
-          "config is involved.",
+          "wrote with --out). `lethal explain` reads that file, and what --project and --events " +
+          "name — no server, database or config is involved.",
       );
     }
     // R150: refused HERE, before the file is read, so `--top nonsense` costs nothing and says what

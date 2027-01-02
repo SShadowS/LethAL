@@ -526,9 +526,9 @@ export const CAVEAT_INTERPRETATIONS: Record<Caveat, Interpretation> = {
       "The baseline was not green: some tests failed or errored before any mutant ran, or were " +
       "refused before sending because they have a reachable call that may open a TestPage (see " +
       "tests-testpage-refused). Consequence (R55): baseline-red dropped those tests from the " +
-      "green set, so a mutant that only they cover is not judged: it reads `error`, or " +
-      "`no-coverage` when al-runner refused them or nothing shows what they reach. Resolve this " +
-      "before reading survivors.",
+      "green set. With coverage on, a mutant that only they cover is not judged: it reads `error`, or " +
+      "`no-coverage` when al-runner refused them or nothing shows what they reach. With coverage off " +
+      "it runs against the green tests and can read `survived`. Resolve this before reading survivors.",
     entailedNegative:
       "Does not mean the score is merely lower than it should be — it means some mutants could " +
       "not be scored at all.",
@@ -575,9 +575,10 @@ export const CAVEAT_INTERPRETATIONS: Record<Caveat, Interpretation> = {
     meaning:
       "Some tests were left out: by `--tests-only` (whole test files), by `--exclude-test` (single " +
       "methods, in `excludedTests` with reason `exclude-test`), or by LethAL itself with no flag " +
-      "given: a BC run leaves out the tests that write the Company table (reason `company-write`; " +
+      "given: a bcdev run leaves out the tests that write the Company table (reason `company-write`; " +
       "`--keep-company-tests` runs them). That CAN change a verdict: a mutant whose killing test was " +
-      "left out is reported `survived` or `no-coverage`.",
+      "left out is reported `survived` or `no-coverage`, or, when a left-out Company test names its " +
+      "object and no other test covers it, `error` (`left-out-test-reach`).",
     entailedNegative:
       "Leaving out tests can manufacture a survivor; unlike `narrowed` (`--only`), " +
       "which selects which mutants run and cannot change a verdict.",
@@ -724,7 +725,8 @@ export const CAVEAT_INTERPRETATIONS: Record<Caveat, Interpretation> = {
     meaning:
       "This run was assembled with `--resume`. The verdicts carried are real measurements " +
       "taken over the same source (identity-matched) and the same scope (fingerprint-matched) " +
-      "— a composite of two sessions. Every batch with something left to run was deployed again; a batch whose instrumented " +
+      "— a composite of two sessions. Every batch was deployed again, also one whose verdicts were all carried (not one that holds only " +
+      "stranded mutants the resume skips); a batch whose instrumented " +
       "source and test app hash the same as a prior run's may have had that run's BASELINE " +
       "reused rather than re-run, and the run's `resume-baseline-reused` warnings name which " +
       "(R192). A carried survivor was run, where it was scored, against every test that covers " +
@@ -747,7 +749,7 @@ export const CAVEAT_INTERPRETATIONS: Record<Caveat, Interpretation> = {
     entailedNegative:
       "A listed mutant's verdict is not comparable with another run's until the test is graded the same " +
       "way in both: a calendar-dependent test that passed yesterday and fails today moves every mutant " +
-      "only it covers to `error` or `no-coverage`, and that move is the environment's, not the code's. Re-run the " +
+      "only it covers (to `error` or `no-coverage`, with coverage on), and that move is the environment's, not the code's. Re-run the " +
       "listed mutants in one session, or read them with this caveat. A test in `coverageUnknown` has " +
       "mutants this list cannot name.",
     basis: "R1298",
@@ -956,8 +958,8 @@ export const CAVEAT_INTERPRETATIONS: Record<Caveat, Interpretation> = {
     meaning:
       "Some or all of the al-runner-v3 session ran one-shot, not on the serve-entries default, for a " +
       "reason that held before any process started. Either (a) the WHOLE session ran one-shot, because " +
-      "of a build with no serve-entries path, or a test method name whose shape serve-entries " +
-      'is not proven for together with --isolate-tests or isolation "method": ' +
+      "of a build with no serve-entries path, or, in a session run again after a refused warm-up (see " +
+      "al-runner-v3-serve-default-fallback-warmup), of a test method name whose shape serve-entries is not proven for: " +
       "every verdict it measured was measured on one-shot, which is slower per mutant; or (b) ONLY the " +
       "test codeunits the warning names (each holds a method name serve-entries is not proven for) ran " +
       "one-shot inside the serve session, and every other codeunit ran on serve. A verdict a --resume " +
