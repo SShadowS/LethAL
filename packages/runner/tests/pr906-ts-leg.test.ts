@@ -157,12 +157,13 @@ describe("PR-906: leg TS", () => {
   });
 
   // The table was derived from these sources by hand, so an edit needs a new derivation. R1522 changed only the statement that
-  // al-runner refuses (B4 and A5) and B4's name: each is refused at the same point as before, so every row stands.
+  // al-runner refuses (B4 and A5) and B4's name: each is refused at the same point as before, so every row stands. R1453's finer
+  // steps added the procedure KilledByB and the test B3_KilledByB, with their two rows; every older row stands.
   test("the sources are the ones the table was written for", () => {
     const h = createHash("sha256");
     for (const p of Object.keys(TS_FILES).sort()) h.update(`${p}\0${TS_FILES[p] ?? ""}\0`);
     expect(h.digest("hex")).toBe(
-      "e149acc87400e5f835ab59a804dec9c9746cf4f95c3d2e51e373184ec2989afc",
+      "32d5a148fe8d31c681aae7e4035efb3dbb14909a777036de7fe8f355e379da07",
     );
   });
 });
