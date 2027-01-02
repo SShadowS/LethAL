@@ -1277,6 +1277,9 @@ Leg T is judged against the committed alpha.2 baseline with the pinned keys over
   duplicate key, 4 TestPage, and R975's 6 Data Main `OnValidate` rows that read `no-coverage` by line attribution).
 
 ## History
+- 2027-01-02 (R1453: finer prefetch steps, `doubling`, opt-in): **PASS, all 34 legs, at a2cebecb1 on edge-fae476988.** The first live run of `TS-doubling` gave exactly its table: 6 of 20 mutants left out, 14 sent, and 33 verdicts
+  equal to `TS-off`'s, texts included. It left out 16 test codeunits and sent 25 prefetch requests; `TS-2` left out 12 and sent 19. This shows that the finer steps work, not that they save time. Outside leg TS the whole log equals
+  that of the next entry, apart from times, paths, memory, random values and one test app that had been built before. Log: `/coord/handoff/PR-1070/gate-v3-a2cebecb1.log`.
 - 2027-01-02 (R1453: a kill is checked with its killing test alone first, opt-in): **PASS, all 34 legs, at 9f9aac58e on edge-fae476988.** Leg KA's first live run gave exactly its table: 8 kills, equal with
   and without the switch, 2 settled by the killing test alone, 2 by two whole pairs, 4 by one. In the other legs the switch is off; the whole log equals that of a full gate at 3d5e5113c on the same build, apart from
   times, memory, random values, queue lines and the two legs which that one did not have (KP and KA). Log: `/coord/handoff/PR-1053/alone/gate-v3-9f9aac58e.log`.

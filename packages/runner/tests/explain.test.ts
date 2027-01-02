@@ -34,6 +34,7 @@ import {
   MARK_KEYS_STALE_INTERPRETATION,
   NOT_RUN_NOT_RECORDED_INTERPRETATION,
   QUARANTINE_INTERPRETATION,
+  RAN_NOTHING_REACH,
   REACH_INTERPRETATIONS,
   RENEW_UNANSWERED_INTERPRETATION,
   REPORT_SCHEMA_VERSION,
@@ -460,6 +461,7 @@ function fullCoverageReport(): SessionReport {
     // R1431: one test added for the code before its codeunit's first test: both `coveredByStart` leaves.
     coveringTests: ["Foo Tests.ComputesTotal", "Foo Tests.PostsTotal"],
     coveredByStart: ["Foo Tests.PostsTotal"],
+    ranNothing: true, // R1520
   };
   // R351: a no-coverage row of the same renamed member, in its block, so `noCoverageBlocks` reaches
   // its `coverageArmNames[]` leaf too.
@@ -721,6 +723,7 @@ const EXPLAIN_LEAF_PATHS: readonly string[] = [
   "$.survivors[].executionProven", // [enum] derived: attribution "exact" or "line" (R975)
   "$.survivors[].coveringTests[]", // [verbatim]
   "$.survivors[].coveredByStart[]", // [verbatim] (R1431)
+  "$.survivors[].ranNothing", // [verbatim] (R1520)
   // R1583: the row's own field; for an older report `readUnjudged` makes it from the notes and lists.
   "$.survivors[].unjudged.state", // [enum] Unjudged["state"]
   "$.survivors[].unjudged.notRun[]", // [verbatim]
@@ -853,6 +856,7 @@ describe("explain — the admissibility rule, made executable", () => {
       ...Object.values(CAVEAT_INTERPRETATIONS),
       ...Object.values(GUARD_EVIDENCE_INTERPRETATIONS),
       ...Object.values(REACH_INTERPRETATIONS),
+      RAN_NOTHING_REACH,
       ...Object.values(ERROR_CAUSE_INTERPRETATIONS),
       COVERAGE_NOT_MEASURED_INTERPRETATION,
       QUARANTINE_INTERPRETATION,
@@ -1109,6 +1113,7 @@ describe("explain — the admissibility rule, made executable", () => {
       mutatedText: string;
       coveringTests: readonly string[];
       coveredByStart?: readonly string[];
+      ranNothing?: true;
       batchIndex?: number;
       procedureStartLine?: number;
       procedureEndLine?: number;
@@ -1131,6 +1136,8 @@ describe("explain — the admissibility rule, made executable", () => {
       coveringTests: m.coveringTests,
       hasCoveredByStart: "coveredByStart" in m,
       coveredByStart: m.coveredByStart,
+      hasRanNothing: "ranNothing" in m,
+      ranNothing: m.ranNothing,
       batchIndex: m.batchIndex,
       procedureStartLine: m.procedureStartLine,
       procedureEndLine: m.procedureEndLine,
@@ -1717,6 +1724,24 @@ describe("GH-24: reach decided per mutant", () => {
       expect(() => explain(report)).toThrow(MalformedReportError);
       expect(() => explain(report)).toThrow(new RegExp(field));
     }
+  });
+
+  test("R1520: ranNothing that is not true, or on a row that is no survivor of this run, is refused", () => {
+    const base = survivorMutant("M0001", "exact", true);
+    for (const over of [
+      { ranNothing: "yes" },
+      { ranNothing: false },
+      { ranNothing: true, verdict: "killed", killingTest: "T.A" },
+      { ranNothing: true, carried: true },
+    ]) {
+      const report = reportFixture({ mutants: [{ ...base, ...over } as unknown as MutantOutcome] });
+      expect(() => explain(report)).toThrow(MalformedReportError);
+      expect(() => explain(report)).toThrow(/M0001.*ranNothing/);
+    }
+    const fine = reportFixture({ mutants: [{ ...base, ranNothing: true }] });
+    expect(explain(fine).survivors.map((s) => s.ranNothing)).toEqual([true]);
+    // There were no runs, so the text on the mutant's own runs would be untrue.
+    expect(explain(fine).survivors[0]?.reachInterpretation).toBe(RAN_NOTHING_REACH);
   });
 
   test("R351: a coverageArmNames that is not a non-empty array of strings is refused, naming the mutant", () => {

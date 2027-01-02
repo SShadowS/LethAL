@@ -122,6 +122,20 @@ describe("PR-77: changedLineSurvivors", () => {
     expect(renderChangedLineSurvivors(r as never)).not.toContain("flag is unknown");
   });
 
+  // Red: leave such a row out of `counted`, or drop the words.
+  test("R1520: a survivor no test was run against counts, fails the run as any other, and is named", () => {
+    const rep = report({
+      mutants: [mutant({ mutantCode: "M1", coveringTests: ["T.One"], ranNothing: true })],
+    });
+    const r = changedLineSurvivors(rep);
+    expect(r?.counted.map((m) => m.mutantCode)).toEqual(["M1"]);
+    expect(exitCodeForReport(rep, true)).toBe(SURVIVORS_ON_CHANGED_LINES_EXIT_CODE);
+    const words = "(no passing test gets there, so no test was run)";
+    expect(renderChangedLineSurvivors(r as never)).toContain(`lethal.op Proc  ${words}`);
+    const plainRow = changedLineSurvivors(report({ mutants: [plain] }));
+    expect(renderChangedLineSurvivors(plainRow as never)).not.toContain(words);
+  });
+
   test("known-survivor verdicts count as survivors", () => {
     const r = changedLineSurvivors(
       report({ mutants: [mutant({ mutantCode: "M1", verdict: "known-survivor" })] }),

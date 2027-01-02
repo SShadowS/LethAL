@@ -135,6 +135,32 @@ describe("PR-599: the progress line's pace", () => {
     );
   });
 
+  // Red: count it as a measured one. The pace would then read twice as fast.
+  test("R1520: a mutant no test was run against is done, is named, and is no pace", () => {
+    const { out, write } = lines();
+    let t = 0;
+    const r = createProgressRenderer(write, { heartbeatMs: 0, now: () => t });
+    r(ev({ type: "phase-entered", phase: "mutants" }));
+    r(
+      ev({
+        type: "coverage-split",
+        batchIndex: 0,
+        untargetedTriggerCount: 0,
+        coveredCount: 4,
+        noCoverageCount: 0,
+        unplaceableCount: 0,
+        unplaceableMutants: [],
+      }),
+    );
+    r(ev({ ...scored("M1", "survived", ["T.A"]), ranNothing: true } as RunEventInput));
+    expect(out.at(-1)).toContain(", 1 without a test run"); // also before anything was measured
+    t = 3_600_000;
+    r(ev(scored("M2", "killed", ["T.A"])));
+    expect(out.at(-1)).toContain(
+      ", covered 2/4: 1 measured in 1h 0m = 1.0/h (3600.0s each), 1 without a test run, 2 left, ETA 2h 0m",
+    );
+  });
+
   test("a no-coverage mutant is neither pace nor covered; before any covered mutant there is no pace", () => {
     const { out, write } = lines();
     let t = 0;

@@ -2575,6 +2575,9 @@
             "type": "string"
           }
         },
+        "ranNothing": {
+          "const": true
+        },
         "guardObserved": {
           "type": "boolean"
         },

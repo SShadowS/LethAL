@@ -309,6 +309,10 @@
             "items": { "type": "string" },
             "description": "R1431: the coveringTests that did not hit this mutant themselves. The code ran before their codeunit's first test, or in it, so they were run as well. Absent: there is none. An optional additive field: no version bump."
           },
+          "ranNothing": {
+            "const": true,
+            "description": "R1520: al-runner v3 with LETHAL_V3_REACH_PRUNE=on. Without the mutant, no passing test of the covering codeunits gets to the changed statement, so none of coveringTests was run against it. It is a survivor all the same. An optional additive field: no version bump."
+          },
           "unjudged": {
             "type": "object",
             "description": "R1583: what a baseline test that judged no mutant (refused, stopped, timed out or not passed) means for this survivor. For a report written before the field it is made from the row's note and the report's lists. Absent: every test of the row's batch passed. An optional additive field: no version bump.",

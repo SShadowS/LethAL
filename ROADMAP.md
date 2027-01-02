@@ -33,7 +33,7 @@ a field-wise read silently returned a fraction of a row and looked complete (R11
 
 The `order` field sets the place inside each section. Priority lives in coord.
 
-**38 of 1575 records have work left (`tracked: PR-NNN` names the coord task).**
+**37 of 1575 records have work left (`tracked: PR-NNN` names the coord task).**
 
 ---
 
@@ -528,7 +528,7 @@ The `order` field sets the place inside each section. Priority lives in coord.
 - **R1603** · al-runner: GoToKey in a modal page handler on a long descending list is refused, although BC follows one rule at every size measured (60 to 200 rows) · [R1603.md](docs/roadmap/R1603.md) · closed 2027-01-01 — a stated limit of al-runner (#9500): a refusal, never a wrong answer; BC's rule is…
 - **R1608** · al-runner v3: a wider end recheck, for mutants that end as error because their tests are refused behind an earlier test, would most likely bring no kill; nothing is built · [R1608.md](docs/roadmap/R1608.md) · closed 2027-01-01 — nothing is built: the recheck already finds the kills, rule (e) holds them back for one…
 - **R1610** · The guide did not say that a product's own application area can be off on the BC server, which makes its TestPage tests red there because of the setup · [R1610.md](docs/roadmap/R1610.md) · done (9ad26e1b6)
-- **R1607** · al-runner v3 with `LETHAL_V3_REACH_PRUNE=on`: where LethAL's Sleep rule still applies, a mutant that reads `error` with the switch off reads `survived` with it on · [R1607.md](docs/roadmap/R1607.md) · tracked: PR-1069
+- **R1607** · al-runner v3 with `LETHAL_V3_REACH_PRUNE=on`: where LethAL's Sleep rule still applies, a mutant that reads `error` with the switch off reads `survived` with it on · [R1607.md](docs/roadmap/R1607.md) · done (b59748484)
 
 ## Product gaps a real project hits
 
@@ -1578,7 +1578,7 @@ The `order` field sets the place inside each section. Priority lives in coord.
 - **R1514** · al-runner v3: coverage of a test-project file was credited to the target file with the same file name: a `no-coverage` mutant read `survived`, or a valid session stopped · [R1514.md](docs/roadmap/R1514.md) · done (febb8c325)
 - **R1517** · edge-3d397c152 refuses `GetUrl` for an object type with a new list of the forms it serves, so the serve keep-list no longer matches leg C's probe · [R1517.md](docs/roadmap/R1517.md) · done (0962f7ecc)
 - **R1518** · The v3 gate's `login-replay` reading says `diverged` from edge-3d397c152 on: al-runner replays more logins on purpose and its check line has one more field; until our fact is renewed, `alRunnerV3.loginReplay` is refused on such a build · [R1518.md](docs/roadmap/R1518.md) · done (694c32107810f5557b08b477b03ee167977d337a)
-- **R1520** · al-runner v3: leave out whole test codeunits that cannot reach a mutant, priced again on a newer al-runner build; two later checks would lose kills as the switch works today, and a mutant with nothing left to run needs a verdict of its own · [R1520.md](docs/roadmap/R1520.md) · tracked: PR-979
+- **R1520** · al-runner v3: leave out whole test codeunits that cannot reach a mutant, priced again on a newer al-runner build; two later checks would lose kills as the switch works today, and a mutant with nothing left to run must say so · [R1520.md](docs/roadmap/R1520.md) · tracked: PR-979
 - **R1522** · Legs TC and TS of the v3 gate lost their refused test on edge-add508f78: al-runner now serves the statement, so no leg proved the refused-cut tail there · [R1522.md](docs/roadmap/R1522.md) · done (750f20c10)
 - **R1524** · al-runner v3: requests thrown away and sent again grew back to about 8 % of request time, because the newer al-runner runs tests that it refuses only under a mutant; no fix of ours is worth it · [R1524.md](docs/roadmap/R1524.md) · closed 2026-12-29 — measured, no fix of ours: the refusal is al-runner's; reopen when the baseline of a gated…
 - **R1529** · al-runner keeps a number sequence that a passing test inserted before a trapped error, and BC removes it, so a later test of the codeunit can read another state (upstream #12434) · [R1529.md](docs/roadmap/R1529.md) · closed 2026-12-29 — reported upstream as al-runner #12434; the fix is theirs, no work of ours

@@ -69,6 +69,11 @@ each one, and [`ROADMAP.md`](ROADMAP.md) indexes them.
   without survivors could read as "the tests are fine".
 - **A caveat and a notice, `runtime-untested`, for an app whose `app.json` has a `runtime` below 17.0** (R584). LethAL is not tested with
   such apps. What is refused has not changed: a `runtime` below 14.0 on al-runner v3 with the serve-entries transport.
+- **al-runner v3 with `LETHAL_V3_REACH_PRUNE=on`: the report says which survivors no test was run against** (R1520). The switch stays off by
+  default. Without the mutant, no passing test of these mutants' test codeunits gets to the changed statement. They read `survived`, as
+  before, and count in the score and for `--fail-on-survivors`; the new field `ranNothing` marks them. The summary counts them, and
+  `lethal explain`, the list of survivors on the changed lines and the progress line say it in words. `--resume` finds them again instead
+  of carrying them.
 
 ### Changed
 
