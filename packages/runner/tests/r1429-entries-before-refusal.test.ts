@@ -227,6 +227,8 @@ describe("R1429: the entries before the first kept refusal stand, the rest goes 
       }),
     });
     expect(stats.echoMismatches).toBe(1);
+    // R1072: M0003's rows are not read, so not counted either: M0002's B and C only. Red: count every standing entry.
+    expect([stats.behindAnswers, stats.behindCompared, stats.behindOther]).toEqual([1, 0, 2]);
     expect(verdicts.filter((v) => /^M0003 \w+ (pass|fail)$/.test(v))).toEqual([]);
     expect(verdicts).toContain("M0001 A pass");
   });

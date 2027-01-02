@@ -14808,9 +14808,6 @@ export class AlRunnerV3Backend implements ExecutionBackend {
     // R1471: the answer is kept: its timed event goes out now, before the sized event, in the same tick as the answer.
     emitHeld(standsTo !== undefined ? "after-refusal" : undefined);
     daemon.keptRefusal = this.firstKeptRefusal(sent, rows);
-    // R1072. Not where only the entries before the refusal stand (R1429): the rows behind it are not read.
-    if (daemon.keptRefusal !== undefined && standsTo === undefined)
-      this.countBehindKept(lane, sent, rows, alone);
     // PR-98: the lane gate's per-daemon peak is the highest reading of the session.
     if (
       peakRss !== undefined &&
@@ -14975,6 +14972,17 @@ export class AlRunnerV3Backend implements ExecutionBackend {
       results.set(e.key, m);
     }
     lane.stats[echoOnlyCut ? "echoOnlyCut" : "echoOnlyOldBuild"] += echoOnly.size;
+    // R1072: only rows that are read: not behind the refusal where the first entries stand alone (R1429), nor an entry that
+    // its echo or hash refuses. An answer cut at a timeout was not compared for the refusal BEFORE it (`keptCuts`), so a
+    // difference in it could be that one's: not counted.
+    if (standsTo === undefined && (prior === undefined || partial === undefined))
+      this.countBehindKept(
+        lane,
+        standing,
+        rows,
+        (e) => results.get(e.key)?.get(callOf(e))?.refusal === undefined,
+        alone,
+      );
     // R1488: the entries after an unkept row got no standing: the daemon closed, and they go again (their rows are lost).
     const again = sent.slice(standing.length);
     for (const e of again)
@@ -15222,26 +15230,40 @@ export class AlRunnerV3Backend implements ExecutionBackend {
    * entries), which `keptRefusalDrift` does not see: it compares the next request. Only a count: no row is thrown away
    * and no daemon closed. A test red at baseline can answer otherwise under a mutant with nothing carried over (t9's
    * false fire), so there it counts as not comparable, as in the other check.
+   * It ends with the first row that closes the daemon (that row included): what differs after it can be that row's doing.
    */
   private countBehindKept(
     lane: Lane,
-    sent: readonly SentEntry[],
+    standing: readonly SentEntry[],
     rows: ReadonlyMap<string, readonly V3Row[]>,
+    isRead: (e: SentEntry) => boolean,
     alone?: { readonly calls: ReadonlyMap<number, unknown> },
   ): void {
-    const all = sent.flatMap((e) => (e.echo ? [] : (rows.get(e.id) ?? [])));
-    const at = all.findIndex((r) => isKeptRefusalRow(r));
-    const behind = new Set(at < 0 ? [] : all.slice(at + 1));
+    const all = standing.flatMap((e) =>
+      e.echo ? [] : (rows.get(e.id) ?? []).map((r) => ({ e, r })),
+    );
+    const at = all.findIndex(({ r }) => isKeptRefusalRow(r));
+    if (at < 0) return;
+    const rest = all.slice(at + 1);
+    const closes = rest.findIndex(({ r }) => !serveDaemonReusable(serveLines([r]), "v3"));
+    const behind = new Set(
+      (closes < 0 ? rest : rest.slice(0, closes + 1))
+        .filter(({ e }) => isRead(e))
+        .map(({ r }) => r),
+    );
     if (behind.size === 0) return;
-    const pairs = this.comparableRows(sent, rows, alone).pairs.filter((p) => behind.has(p.of));
+    const pairs = this.comparableRows(standing, rows, alone).pairs.filter((p) => behind.has(p.of));
     const differ = pairs.filter((p) => p.row !== p.baselineRow);
     lane.stats.behindAnswers += 1;
     if (pairs.length === 0) lane.stats.behindUnproven += 1;
     lane.stats.behindCompared += pairs.length;
     lane.stats.behindOther += behind.size - pairs.length;
     lane.stats.behindDiffer += differ.length;
+    // First lines only: a refusal's text can have more, and scripts read the end line as one line.
     for (const p of differ.slice(0, 3 - this.behindNamed.length))
-      this.behindNamed.push(`${p.test}: [${p.row}], baseline [${p.baselineRow}]`);
+      this.behindNamed.push(
+        `${p.test}: [${p.row.split(/\r?\n/, 1)[0]}], baseline [${p.baselineRow.split(/\r?\n/, 1)[0]}]`,
+      );
   }
 
   /** R1072: the end line's words for `countBehindKept`. A 0 never stands alone: nothing compared says nothing. */
