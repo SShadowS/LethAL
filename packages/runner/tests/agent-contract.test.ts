@@ -6,6 +6,7 @@ import { ownTimeout } from "@lethal/engine/own-timeout";
 import { IDENTITY_SCHEME, type MutantManifestEntry } from "@lethal/schemata";
 import { ACCEPT_LIST_FILENAME } from "../src/accept-list";
 import { hashSourceSnapshot } from "../src/baseline-snapshot";
+import { bcBudgetCapMs } from "../src/bc-operation-limit";
 import {
   DOCTOR_CAVEAT_KINDS,
   DOCTOR_CREATE_MODE_CAVEAT,
@@ -47,6 +48,7 @@ import type { RunEvent, RunEventInput } from "../src/events";
 import { ARTIFACT_ID_ABSENCES, EXPLAIN_SCHEMA_VERSION, explain } from "../src/explain";
 import { MIN_CONTROL_VERSION } from "../src/harness";
 import {
+  BASELINE_TIMEOUT_DEFAULT,
   LARGE_RUN_MUTANT_THRESHOLD,
   MIN_MUTANT_BUDGET_MS,
   REQUEST_CEILING_MS,
@@ -60,7 +62,7 @@ import {
   renderConsole,
 } from "../src/report";
 import type { SessionReport } from "../src/report";
-import { identityKeyOf, serializeKey } from "../src/selection";
+import { ATTRIBUTION_INTERPRETATIONS, identityKeyOf, serializeKey } from "../src/selection";
 import {
   KILLED_BY,
   NEW_TEST_STATES,
@@ -953,6 +955,28 @@ describe("C02-07: the documents' commands and tables are the code's", () => {
     expect(defaultOf("--selector-id")).toBe(`\`${Math.min(...ids)}\` to \`${Math.max(...ids)}\``);
     const large = rows.find(([f = ""]) => ticks(f)[0] === "--allow-large-run")?.[2] ?? "";
     expect(large).toContain(LARGE_RUN_MUTANT_THRESHOLD.toLocaleString("en-US"));
+    // R1296: the longest a mutant or a baseline test may run on a BC server.
+    const most = `On a BC server the most is ${bcBudgetCapMs(STOP_GRACE_MS)}`;
+    for (const flag of ["--mutant-timeout-ms", "--baseline-timeout-ms"])
+      expect(rows.find(([f = ""]) => ticks(f)[0]?.startsWith(flag))?.[2] ?? "", flag).toContain(
+        most,
+      );
+    expect(defaultOf("--baseline-timeout-ms")).toBe(`\`${BASELINE_TIMEOUT_DEFAULT}\``);
+  });
+
+  test("README explains every coverageAttribution value, and its command table has every command", () => {
+    const readme = read(join(REPO_ROOT, "README.md"));
+    const reading = section(readme, "Reading the report");
+    for (const value of Object.keys(ATTRIBUTION_INTERPRETATIONS))
+      expect(reading, value).toContain(`- \`"${value}"\`: `);
+    const usage = helpText("0.0.0").matchAll(/^ {2}lethal ([a-z][a-z-]*) /gm);
+    const inHelp = [...usage].map((m) => m[1] ?? "");
+    expect(inHelp.length).toBeGreaterThan(8);
+    const body = section(readme, "Commands");
+    const inTable = tableRows(body).map(([c = ""]) => ticks(c)[0]?.split(" ")[1] ?? "");
+    const experimental = ["hybrid-merge"]; // named in the sentence above the table
+    for (const c of experimental) expect(body).toContain(`\`lethal ${c}\``);
+    expect([...new Set(inHelp)].filter((c) => !inTable.includes(c)).sort()).toEqual(experimental);
   });
 });
 
