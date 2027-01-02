@@ -2280,7 +2280,7 @@
     "key": "NotRun: out-of-scope: DotNet System.Security.Cryptography.RSAWrapper.SignData: System.Security.Cryptography.RSAWrapper.SignData has no overload taking N argument(s) of the given types (Byte[], null, RSASignaturePadding)",
     "state": "open",
     "issue": "#8268",
-    "note": "PR-1078 (2027-01-02): still refused on edge-fae476988 in an invented cell of this call; #8268 is closed, and its fix serves only the calls it measured. PR-135: the null-into-a-value-type-parameter family, reproduced on edge-4ebfe7913 with DateTimeOffset and Convert.ToString (#8268). Was: PR-131, 7 error mutant(s) (R-958/runs/crypto.sqlite=7)"
+    "note": "PR-1078 (2027-01-02): still refused on edge-fae476988 in an invented cell of this call; #8268 is closed, its fix serves only the calls it measured, and #11713 (open) holds the topic. PR-135: the null-into-a-value-type-parameter family, reproduced on edge-4ebfe7913 with DateTimeOffset and Convert.ToString (#8268). Was: PR-131, 7 error mutant(s) (R-958/runs/crypto.sqlite=7)"
   },
   {
     "key": "NotRun: out-of-scope: DotNet Microsoft.Dynamics.Platform.Integration.Office.FilterCollectionNode.Collection: property, field or method <x> not found on <x>",
@@ -2465,13 +2465,13 @@
     "key": "NotRun: out-of-scope: DotNet new System.Security.Cryptography.XNCertificates.CertificateRequest: new System.Security.Cryptography.XNCertificates.CertificateRequest has no overload taking N argument(s) of the given types",
     "state": "open",
     "issue": "#8268",
-    "note": "PR-1078 (2027-01-02): CertificateRequest, CreateSelfSigned and Export are all still refused on edge-fae476988 in one invented cell each (CreateSelfSigned under a new text, 'a null System.DateTimeOffset argument (not measured)'); #8268 is closed, and its fix serves only the calls it measured. PR-135: the null-into-a-value-type-parameter family (#8268), reproduced on edge-4ebfe7913 with other types. Was: PR-131, 2 error mutant(s) (R-958/runs/crypto.sqlite=2)"
+    "note": "PR-1078 (2027-01-02): CertificateRequest, CreateSelfSigned and Export are all still refused on edge-fae476988 in one invented cell each (CreateSelfSigned under a new text, 'a null System.DateTimeOffset argument (not measured)'); #8268 is closed, its fix serves only the calls it measured, and #11713 (open) holds the topic. PR-135: the null-into-a-value-type-parameter family (#8268), reproduced on edge-4ebfe7913 with other types. Was: PR-131, 2 error mutant(s) (R-958/runs/crypto.sqlite=2)"
   },
   {
     "key": "NotRun: out-of-scope: DotNet System.Security.Cryptography.XNCertificates.CertificateRequest.CreateSelfSigned: System.Security.Cryptography.XNCertificates.CertificateRequest.CreateSelfSigned has no overload taking N argum",
     "state": "open",
     "issue": "#8268",
-    "note": "PR-1078 (2027-01-02): CertificateRequest, CreateSelfSigned and Export are all still refused on edge-fae476988 in one invented cell each (CreateSelfSigned under a new text, 'a null System.DateTimeOffset argument (not measured)'); #8268 is closed, and its fix serves only the calls it measured. PR-135: the null-into-a-value-type-parameter family (#8268), reproduced on edge-4ebfe7913 with other types. Was: PR-131, 2 error mutant(s) (R-958/runs/crypto.sqlite=2)"
+    "note": "PR-1078 (2027-01-02): CertificateRequest, CreateSelfSigned and Export are all still refused on edge-fae476988 in one invented cell each (CreateSelfSigned under a new text, 'a null System.DateTimeOffset argument (not measured)'); #8268 is closed, its fix serves only the calls it measured, and #11713 (open) holds the topic. PR-135: the null-into-a-value-type-parameter family (#8268), reproduced on edge-4ebfe7913 with other types. Was: PR-131, 2 error mutant(s) (R-958/runs/crypto.sqlite=2)"
   },
   {
     "key": "NotRun: out-of-scope: DotNet System.Security.Cryptography.XNCertificates.XNCertificateN.Export: <x> is an instance member and the variable holds no object",
@@ -2483,7 +2483,7 @@
     "key": "NotRun: out-of-scope: DotNet System.Security.Cryptography.XNCertificates.XNCertificateN.Export: System.Security.Cryptography.XNCertificates.XNCertificateN.Export has no overload taking N argument(s) of the given types (n",
     "state": "open",
     "issue": "#8268",
-    "note": "PR-1078 (2027-01-02): CertificateRequest, CreateSelfSigned and Export are all still refused on edge-fae476988 in one invented cell each (CreateSelfSigned under a new text, 'a null System.DateTimeOffset argument (not measured)'); #8268 is closed, and its fix serves only the calls it measured. PR-135: the null-into-a-value-type-parameter family (#8268), reproduced on edge-4ebfe7913 with other types. Was: PR-131, 2 error mutant(s) (R-958/runs/crypto.sqlite=2)"
+    "note": "PR-1078 (2027-01-02): CertificateRequest, CreateSelfSigned and Export are all still refused on edge-fae476988 in one invented cell each (CreateSelfSigned under a new text, 'a null System.DateTimeOffset argument (not measured)'); #8268 is closed, its fix serves only the calls it measured, and #11713 (open) holds the topic. PR-135: the null-into-a-value-type-parameter family (#8268), reproduced on edge-4ebfe7913 with other types. Was: PR-131, 2 error mutant(s) (R-958/runs/crypto.sqlite=2)"
   },
   {
     "key": "NotRun: out-of-scope: DotNet System.Security.Cryptography.RfcNDeriveBytes.GetBytes: <x> is an instance member and the variable holds no object",
@@ -2912,7 +2912,7 @@
     "key": "NotRun: out-of-scope: store error the value of field <x> of platform table <x> is not known for field <x> of table <x>, a TableRelation without a field of a shape not measured: no corpus test pins it (docs/probes-needed.",
     "state": "open",
     "issue": "#10396, #8592",
-    "note": "PR-1078 (2027-01-02): still refused on edge-fae476988 for 22 of 22 tests; #8592 is closed, #10396 (open) holds the fields it left. PR-499: 22 on the BC.History re-sweep (edge e5176a9fd); same family as ledger key 'the value of field <x> of platform table <x> is not known for field <x> of table <x>, a TableRelation without...'. PR-678 (R1342): still refused on edge-2dc353892 for 22 of 22 previously refused test(s) (BC.History row 9)"
+    "note": "PR-1078 (2027-01-02): still refused on edge-fae476988 for 22 of 22 tests, all at one field: 'S. Invoice Template Name' of 'Sales & Receivables Setup', a Code[10] field related to a Code[10] key with a filter in its where. BC 28.4 answers table 80 and field 0; an invented field of that shape is refused too, and the same field with const or no where passes. #8592 is closed; #10396 (open) holds the topic, and neither its merged rule (PR 10861, read) nor the open follow-up (PR 11296, read) has a cell for this shape. PR-499: 22 on the BC.History re-sweep (edge e5176a9fd); same family as ledger key 'the value of field <x> of platform table <x> is not known for field <x> of table <x>, a TableRelation without...'. PR-678 (R1342): still refused on edge-2dc353892 for 22 of 22 previously refused test(s) (BC.History row 9)"
   },
   {
     "key": "NotRun: out-of-scope: Report <x>: report property maximumdatasetsize is not supported yet",
@@ -3152,7 +3152,7 @@
     "key": "NotRun: out-of-scope: DotNet new System.IO.Compression.ZipArchive: new System.IO.Compression.ZipArchive has no overload taking N argument(s) of the given types (Bridge, null, Boolean, UTFNEncodingSealed)",
     "state": "open",
     "issue": "#8268, #7997",
-    "note": "PR-1078 (2027-01-02): still refused on edge-fae476988 in an invented cell; the 2 sightings are mutants, not run again. PR-499: 2 on the BC.History re-sweep (edge e5176a9fd); same family as ledger key 'DotNet new ...XNCertificates.CertificateRequest: new ... has no overload taking N argument(s)' (#8268); PR-673: the open #7997 quotes this text for new ZipArchive; #8268 is closed, yet an invented cell still gives it on edge-2dc353892. PR-678 (R1342): still refused on edge-2dc353892 for 2 of 2 previously refused test(s) (BC.History row 46)"
+    "note": "PR-1078 (2027-01-02): still refused on edge-fae476988 in an invented cell; #11713 (open) holds the topic; the 2 sightings are mutants, not run again. PR-499: 2 on the BC.History re-sweep (edge e5176a9fd); same family as ledger key 'DotNet new ...XNCertificates.CertificateRequest: new ... has no overload taking N argument(s)' (#8268); PR-673: the open #7997 quotes this text for new ZipArchive; #8268 is closed, yet an invented cell still gives it on edge-2dc353892. PR-678 (R1342): still refused on edge-2dc353892 for 2 of 2 previously refused test(s) (BC.History row 46)"
   },
   {
     "key": "NotRun: out-of-scope: GetBySystemId of Upgrade Tags while the error of an Insert into it is deferred (a duplicate key, or a value its SQL column cannot hold): whether the read raises it is not pinned (docs/probes-needed.",
