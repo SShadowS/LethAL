@@ -51,6 +51,7 @@ import {
   EXPLAIN_SCHEMA_VERSION,
   type ExplainAttribution,
   explain,
+  gapVerifyCommand,
 } from "../src/explain";
 import { suggestionKindOf } from "../src/explain-suggest";
 import { MIN_CONTROL_VERSION } from "../src/harness";
@@ -1179,6 +1180,10 @@ describe("C02-07: the hardening loop, run from the documents", () => {
     expect(
       flowed(section(read(REFERENCE), "From an explain gap to a verify command (checked)")),
     ).toContain("Take both `<artifactId>` and `<gapId>` from the same `gaps[]` entry");
+    // R1614: the line explain suggests is the guide's recipe.
+    expect(
+      section(read(REFERENCE), "From an explain gap to a verify command (checked)").split("\n"),
+    ).toContain(gapVerifyCommand("<artifactId>", "<gapId>"));
     // An absent gap's value must be a row of the reference's absence table.
     const absences = tableRows(
       section(read(REFERENCE), "From an explain row to a verify command (checked)"),

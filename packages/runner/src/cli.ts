@@ -1413,9 +1413,10 @@ RUN — cost and recovery
                              hybrid or resume of a normal run accepts it. Compare two builds only
                              under the same <facts>. Refused with LETHAL_V3_PIN_FROM set
   --isolate-tests            al-runner-v3 only, off by default: run every test alone, so nothing
-                             an earlier test of its codeunit left reaches it. Slower: one process
-                             per test at the baseline, four at a time, or --workers <n> at a time,
-                             so allow memory for that many. Needs the serve-entries transport. A run with it and a run without
+                             an earlier test of its codeunit left reaches it. Slower: the baseline
+                             sends one request per test. If its check fails, later batches run one
+                             process per test, four at a time, or --workers <n> at a time, so allow
+                             memory for that many. Needs the serve-entries transport. A run with it and a run without
                              it never share verdicts (R857, R866)
   --fail-on-survivors        needs --lines or --changed-since: exit ${SURVIVORS_ON_CHANGED_LINES_EXIT_CODE} when a survivor on those lines is
                              not caveated by al-runner-v3. Advisory without it. The console ends
@@ -1527,7 +1528,7 @@ INIT — write a lethal.config.json this project can actually run with
   Server, company and credentials are left as placeholders and named in the printed next steps,
   because nothing here can know them. Follow with 'lethal doctor --config <path>'.
 
-DOCTOR — every pre-flight refusal, read-only, all at once (R109)
+DOCTOR — the config, the tools and the server, read-only, all at once (R109)
   'lethal run' discovers a stopped environment, a stale control app, a quarantined server, or a
   missing alc/altool ONE AT A TIME, each after whatever ran before it. 'lethal doctor' runs every
   one of those checks read-only and reports them all in a single pass, so a user with several
@@ -1539,10 +1540,9 @@ DOCTOR — every pre-flight refusal, read-only, all at once (R109)
                              installed on the server. 'alc-runtime' runs whenever the config names
                              a package cache: alc must be at least the runtime the cached System
                              symbols declare, or every compile fails with AL1153
-  Does NOT check: the per-file publish ceiling (needs a generated mutation manifest), baseline
-  test health (needs an actual run), or the machine-global lease/op-marker (no read-only peek
-  exists on the control app today, R110) — all three are printed as an explicit caveat on every
-  invocation, never silently implied as covered.
+  Does NOT check: the per-file publish ceiling (needs a generated mutation manifest) or baseline
+  test health (needs an actual run). Both are printed as an explicit caveat on every invocation.
+  Nor the object ids, the run's size and the line filter: 'lethal run --dry-run' shows those.
   --json                     print the report as JSON on stdout instead of the rendered lines:
                              'doctorSchemaVersion', 'ok', 'checks' (name/ok/detail each), the
                              'notChecked' TOKENS for the two things above, and a 'caveat' with a
