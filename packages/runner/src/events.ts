@@ -21,6 +21,7 @@
  * counts) is learned, not configured.
  */
 import type { MutantManifestEntry } from "@lethal/schemata";
+import type { BaselineCrossCheck } from "./al-runner-v3-baseline-check";
 import type {
   BackendCapabilities,
   BackendKind,
@@ -1242,6 +1243,8 @@ export type RunEventInput =
       readonly lethal?: LethalBuild;
       /** See `SessionReport.dependencyPackages`. At the end: a BC run reads them under the lease, after the mutant set. */
       readonly dependencyPackages?: DependencyPackages;
+      /** See `SessionReport.baselineCrossChecks`. */
+      readonly baselineCrossChecks?: readonly BaselineCrossCheck[];
     };
 
 export type RunEvent = RunEventInput & Base;

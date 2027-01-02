@@ -3,6 +3,7 @@ import { CARRIER_KINDS, IDENTITY_SCHEME } from "@lethal/schemata";
 import type { MutantManifestEntry, ReachGrain } from "@lethal/schemata";
 import { RAN_AFTER_HEAD_NOTE } from "./al-runner-rows";
 import { V3_NOT_RUN_SUFFIX } from "./al-runner-v3-backend";
+import type { BaselineCrossCheck } from "./al-runner-v3-baseline-check";
 import { RECHECK_UNEXERCISED, RECHECK_WARNING } from "./al-runner-v3-config";
 import {
   ASSERTION_SCREEN_DIAGNOSIS,
@@ -2817,6 +2818,14 @@ export interface SessionReport {
    */
   readonly dependencyPackages?: DependencyPackages;
   /**
+   * al-runner v3 with `LETHAL_V3_FRESH_SERVE_SAMPLES=1`: one entry per baseline that one daemon ran whole codeunits for.
+   * LethAL compares a few test codeunits of such a baseline with another run of them. `compiledTwice` names those whose other
+   * run compiled the app again, `secondRunOnly` those whose other run may have read a stored compile. `dropped`: that
+   * baseline was thrown away before any of it was used (a comparison differed, for one); all of them then compile the app
+   * again before a mutant is judged. Absent without the switch, and when this run made no such baseline (it was reused, or every test ran alone).
+   */
+  readonly baselineCrossChecks?: readonly BaselineCrossCheck[];
+  /**
    * PR-558 (N9): `alSourceSetSha256` (published-test-app.ts) over the local test folder's .al files: a CONTENT set,
    * paths ignored, so it compares with `publishedTestAlSetSha256`. Absent when the folder could not be read.
    */
@@ -5187,6 +5196,9 @@ export function buildReport(statics: FoldStatics, events: readonly RunEvent[]): 
     ...(input.dependencyPackages !== undefined
       ? { dependencyPackages: input.dependencyPackages }
       : {}),
+    ...(input.baselineCrossChecks !== undefined
+      ? { baselineCrossChecks: input.baselineCrossChecks }
+      : {}),
     ...(input.bcBuild !== undefined ? { bcBuild: input.bcBuild } : {}), // PR-559
     ...(input.controlVersion !== undefined ? { controlVersion: input.controlVersion } : {}),
     ...(input.testAlSetSha256 !== undefined ? { testAlSetSha256: input.testAlSetSha256 } : {}),
@@ -5587,6 +5599,15 @@ export function renderConsole(r: SessionReport, reportPath?: string): string {
   else if (r.nearestDotnet !== undefined)
     lines.push(
       `al-runner runs .NET calls with the closest known .NET version in this run (.NET ${r.nearestDotnet.dotnet}, from BC ${r.nearestDotnet.usedBuild}). No test is flagged; .NET calls from setup code are not counted (R1590).`,
+    );
+  for (const c of r.baselineCrossChecks ?? [])
+    lines.push(
+      `Baseline cross-check: ${c.compiledTwice.join(", ") || "no codeunit"} compared with a second compile of the app, ${c.secondRunOnly.length} other(s) with a second run only (LETHAL_V3_FRESH_SERVE_SAMPLES).${c.dropped === true ? " The daemon's baseline was then thrown away before any of it was used: each test codeunit runs in a process of its own, and each planned sample compiles the app for itself." : c.secondRunOnly.length > 0 ? ` Those ${c.secondRunOnly.length} ran both times in al-runner's serve mode. If a test of theirs answers otherwise in its one-shot mode, this check did not see it, and a mutant that only such a test kills can read survived (R1606).` : ""}`,
+    );
+  // A reused baseline had its check in the run that made it, and that run had the switch too.
+  if (r.v3Settings?.v3FreshServeSamples === true && (r.baselineCrossChecks ?? []).length === 0)
+    lines.push(
+      "Baseline cross-check: LETHAL_V3_FRESH_SERVE_SAMPLES was on, and this run has no check of whole test codeunits to list. If it reused the baseline of an older run, that baseline can have had the shorter check (R1606).",
     );
   // R844: the `error` rows are outside the score; say how far it could move had they run.
   // N is `counts.errors`, which already holds the deadline-exceeded and unstable rows, exactly the

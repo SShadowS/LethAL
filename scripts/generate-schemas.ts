@@ -58,6 +58,7 @@ const FILES = [
   "equivalence-marks.ts", // JudgedOn
   "unjudged.ts",
   "dotnet-refusal.ts",
+  "al-runner-v3-baseline-check.ts", // BaselineCrossCheck
 ].map((f) => join(SRC, f));
 
 /** Types the report references from OTHER packages. Listed explicitly for the same reason as above:

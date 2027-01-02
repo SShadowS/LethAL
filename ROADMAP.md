@@ -33,7 +33,7 @@ a field-wise read silently returned a fraction of a row and looked complete (R11
 
 The `order` field sets the place inside each section. Priority lives in coord.
 
-**37 of 1578 records have work left (`tracked: PR-NNN` names the coord task).**
+**38 of 1579 records have work left (`tracked: PR-NNN` names the coord task).**
 
 ---
 
@@ -1622,6 +1622,7 @@ The `order` field sets the place inside each section. Priority lives in coord.
 - **R1609** · al-runner v3: a thrown-away answer with an unkept refusal did not close its daemon · [R1609.md](docs/roadmap/R1609.md) · done (fa578d001)
 - **R1611** · al-runner v3: the close reason `kept-refusal-drift` has two meanings in the events, and only one of them is drift · [R1611.md](docs/roadmap/R1611.md) · tracked: PR-1067
 - **R1612** · al-runner v3: on an empty page opened with a one-value filter, Rec stays blank where BC fills it, so a kill or a survivor in such page code can be wrong · [R1612.md](docs/roadmap/R1612.md) · closed 2027-01-01 — a limit of al-runner, known upstream…
+- **R1606** · al-runner v3: each cross-check sample of the baseline compiles the app again; behind a switch only one does, and the others get a second run · [R1606.md](docs/roadmap/R1606.md) · tracked: PR-1054
 - **R1613** · al-runner v3: when the daemon's baseline is thrown away late, answers of it are already in use, and the notice says that none is · [R1613.md](docs/roadmap/R1613.md) · tracked: PR-1073
 - **R1614** · Seven of LethAL's own texts (help, messages, a suggested command) say something the code no longer does · [R1614.md](docs/roadmap/R1614.md) · done (572108388d190523328124bf60027d95718f6617)
 - **R1616** · al-runner v3: a stale Modify after SetLoadFields and an unchanged Modify loses the other variable's change without an error or a flag on the build in use, and raises a false error on ee855cc9d · [R1616.md](docs/roadmap/R1616.md) · closed 2027-01-02 — a limit of al-runner, known upstream…
