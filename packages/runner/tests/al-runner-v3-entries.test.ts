@@ -12357,7 +12357,7 @@ describe("R951 R2-R6: replacement samples, kept one-shot answers", () => {
         for (const x of suite) await t.r.b.run(x, OPTS);
         expect(t.notice()).toEqual([]);
         t.leak.on = true;
-        t.r.b.chooseIsolation(D1, "method");
+        t.r.b.chooseIsolation(C1, "method");
         for (const x of moved) expect((await t.r.b.run(x, OPTS)).outcome).toBe("pass");
       } finally {
         t.r.b.baselinePhase(false);
