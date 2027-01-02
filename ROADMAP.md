@@ -33,7 +33,7 @@ a field-wise read silently returned a fraction of a row and looked complete (R11
 
 The `order` field sets the place inside each section. Priority lives in coord.
 
-**37 of 1581 records have work left (`tracked: PR-NNN` names the coord task).**
+**36 of 1581 records have work left (`tracked: PR-NNN` names the coord task).**
 
 ---
 
@@ -1628,7 +1628,7 @@ The `order` field sets the place inside each section. Priority lives in coord.
 - **R1616** · al-runner v3: a stale Modify after SetLoadFields and an unchanged Modify loses the other variable's change without an error or a flag on the build in use, and raises a false error on ee855cc9d · [R1616.md](docs/roadmap/R1616.md) · closed 2027-01-02 — a limit of al-runner, known upstream…
 - **R1615** · The texts of `lethal --help`, of the warnings and of the caveats, compared with the code: the wrong ones, three warnings that no run prints, and two that count wrong · [R1615.md](docs/roadmap/R1615.md) · done (901f69d2540098195d490e4c583d3243e9111a0e)
 - **R1617** · Every number in a report and in a warning, compared with the rows it counts: the verdict counts and the score are right, five report counts or texts and eight warning or timing lines were not · [R1617.md](docs/roadmap/R1617.md) · done (391312fff6ad61560f2d9d5fb0aff4742fa91428)
-- **R1618** · With several batches, the progress line's "left" and its end time covered only the batches whose coverage was known, and did not say so · [R1618.md](docs/roadmap/R1618.md) · tracked: PR-1084
+- **R1618** · With several batches, the progress line's "left" and its end time covered only the batches whose coverage was known, and did not say so · [R1618.md](docs/roadmap/R1618.md) · done (2988327aa93932cbaa1b0c406ef60a08132b0010)
 
 ---
 
