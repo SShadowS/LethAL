@@ -575,6 +575,12 @@ describe("R857: --isolate-tests needs serve-entries", () => {
     const on = await rig(ON);
     await on.b.decideTransport({ resume: false });
     expect(on.warnings.map((w) => w.code)).toEqual([ISOLATE_NOTE]);
+    expect(on.warnings[0]?.message).toContain("ran alone (--isolate-tests):");
+    // R1615: the config key does the same without the flag, and the notice names what was given.
+    const key = await rig({ ...DEFAULT, isolation: "method" });
+    await key.b.decideTransport({ resume: false });
+    expect(key.warnings.map((w) => w.code)).toEqual([ISOLATE_NOTE]);
+    expect(key.warnings[0]?.message).toContain('ran alone ("alRunnerV3.isolation": "method"):');
     const off = await rig(DEFAULT);
     await off.b.decideTransport({ resume: false });
     expect(off.warnings).toEqual([]);

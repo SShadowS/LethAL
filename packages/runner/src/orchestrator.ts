@@ -2088,19 +2088,22 @@ export async function generateMutationSet(
       `[lethal] dropped ${nonExecutableSites} matched site(s) that are not inside executable AL (declarative page/report properties, which parse as the same expression shapes statements do). They cannot be wrapped and are not mutants: ${where.join(", ")}.`,
     );
   }
-  if (excludedByOnly > 0) {
-    // R221: NAME the flag that actually narrowed. One counter serves both because both mean the
-    // same thing to a reader of the score -- this file contributed no mutants because the caller
+  const leftOut = excludedByOnly + excludedByExclude;
+  if (leftOut > 0) {
+    // R221: NAME the flag that actually narrowed. The figures are the SUM of the two counters (R1615): both mean
+    // the same thing to a reader of the score -- this file contributed no mutants because the caller
     // said so -- but a message crediting `--only` for an `--exclude` narrowing would send someone
     // looking at the wrong flag, and the whole point of the sentence is to say why the score is
     // not a project score.
     const usedOnly = (options.only ?? []).length > 0;
     const usedExclude = (options.exclude ?? []).length > 0;
+    // `options.exclude` holds the config's `exclude` list too (`resolveExclude`), so the text names both (R1615).
+    const exclude = '--exclude (or "exclude" in the config)';
     const flag =
-      usedOnly && usedExclude ? "--only with --exclude" : usedExclude ? "--exclude" : "--only";
+      usedOnly && usedExclude ? `--only with ${exclude}` : usedExclude ? exclude : "--only";
     warn(
       "only-narrowed-run",
-      `[lethal] ${flag} narrowed this run to ${entries.length - excludedByOnly}/${entries.length} .al file(s); ${excludedByOnly} file(s) contributed no mutants. The score below covers the narrowed set ONLY — it is not a project score.`,
+      `[lethal] ${flag} narrowed this run to ${entries.length - leftOut}/${entries.length} .al file(s); ${leftOut} file(s) contributed no mutants. The score below covers the narrowed set ONLY — it is not a project score.`,
     );
   }
   if (admittedOperators !== undefined) {
@@ -5614,7 +5617,7 @@ export class LeaseSession {
         this.d.emit({
           type: "warning",
           code: "lease-marker-foreign",
-          message: `[lethal] session ended with a non-idle operation marker (opKind ${status.opKind}, opAttemptId ${status.opAttemptId}, opSeq ${status.opSeq}) that belongs to ANOTHER session — RenewLease answered renewed:false, so our lease had already been taken over and this marker is not ours to quarantine. No durable container-needs-recycle recorded; the container is healthy and the other session owns it.`,
+          message: `[lethal] session ended with a non-idle operation marker (opKind ${status.opKind}, opAttemptId ${status.opAttemptId}, opSeq ${status.opSeq}) that belongs to ANOTHER session — RenewLease answered renewed:false, so our lease had already been taken over and this marker is not ours to quarantine. This check records no container recycle for it.`,
         });
         return;
       }
@@ -6832,6 +6835,10 @@ function resolveResume(
     }${
       index.nonCarryableRows > 0
         ? ` ${index.nonCarryableRows} prior 'error' verdict(s) will be re-executed.`
+        : ""
+    }${
+      index.timeoutKilledRows > 0
+        ? ` ${index.timeoutKilledRows} prior 'timeout-killed' verdict(s) will be re-executed: without --stop-hung-sessions none is carried (R53).`
         : ""
     }${
       index.knownSurvivorRows > 0
@@ -8682,7 +8689,7 @@ async function scoreBatch(scope: BatchScope, input: ScoreBatchInput): Promise<Sc
         emit({
           type: "warning",
           code: "resume-baseline-reused",
-          message: `[lethal] --resume: batch ${batchIdx}'s baseline was not re-run. Its instrumented source and the published test app hash the same as run ${reused.runId}'s batch ${reused.batchIndex}, so that run's ${reused.baseline.length} baseline verdict(s), coverage and durations are reused (R192). ${backend.recheckReusedBaseline !== undefined && backend.resumeRunsBaseline === true ? "Re-checked on this session's daemon: every test's outcome (but not of a test left out at its time limit, R1433), and three codeunits' coverage (PR-21); a test that flips only sometimes can pass that check." : "Not re-checked: the environment's DATA, which a re-run baseline would have observed; a test that has gone red since is not detected here."} A timeout is confirmed unmutated, with R53's 2x margin, before it is scored (R514).`,
+          message: `[lethal] --resume: batch ${batchIdx}'s baseline was not re-run. Its instrumented source and the published test app hash the same as run ${reused.runId}'s batch ${reused.batchIndex}, so that run's ${reused.baseline.length} baseline verdict(s), coverage and durations are reused (R192). ${backend.recheckReusedBaseline !== undefined && backend.resumeRunsBaseline === true ? "Re-checked on this session's daemon: every test's outcome (but not of a test left out at its time limit, R1433) and, unless coverage is off, the coverage of up to three codeunits (PR-21); a test that flips only sometimes can pass that check." : "Not re-checked: the environment's DATA, which a re-run baseline would have observed; a test that has gone red since is not detected here."} A timeout is confirmed unmutated, with R53's 2x margin, before it is scored (R514).`,
         });
         for (const saved of reused.baseline) {
           // R-236c: the scan outranks the snapshot. A refused test's stored verdict (a pass from a
@@ -11799,7 +11806,7 @@ async function runSessionBody(
       emit({
         type: "warning",
         code: "resume-numbering-unchanged",
-        message: `[lethal] --resume: run ${resolvedResume.runId} numbered this scope exactly as this session does (the same numbering digest, ${union.size} hidden tuple(s) and twin sites), so mutants sharing a tuple with a site neither run numbered may carry (PR-505; R307 still applies to history and equivalence marks).`,
+        message: `[lethal] --resume: run ${resolvedResume.runId} numbered this scope exactly as this session does (the same numbering digest, ${union.size} hidden tuple(s) and twin sites), so mutants sharing a tuple with a site neither run numbered may carry (PR-505; R307 still applies to equivalence marks).`,
       });
     }
     resumeState = {
@@ -12130,7 +12137,7 @@ async function runSessionBody(
       type: "warning",
       code: "kill-ledger-on" satisfies Caveat,
       message:
-        "--kill-ledger is on: a procedure's earlier killers run first, so the order of a mutant's tests depends on earlier kills. That can put a test ahead of another test of its own codeunit whose leftover state it needs to fail, and the mutant is then reported as survived (R1412). Verdicts may differ from the default in either direction. History, --resume and snapshots are not shared with a default run.",
+        "--kill-ledger is on: a procedure's earlier killers run first, so the order of a mutant's tests depends on earlier kills. That can put a test ahead of another test of its own codeunit whose leftover state it needs to fail, and the mutant is then reported as survived (R1412). Verdicts may differ from the default in either direction. --resume and stored baselines are not shared with a default run.",
     });
   }
   emit({ type: "phase-left", phase: "generate", elapsedMs: generateMutationSetMs });

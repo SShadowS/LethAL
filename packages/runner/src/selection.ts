@@ -1176,7 +1176,7 @@ export function coverageFilter(
   if (unplaceable.size > 0) {
     warn(
       "coverage-unplaceable",
-      `[lethal] ${unplaceable.size} mutant(s) are reported no-coverage because coverage saw their object execute a member it could not NAME, not because nothing executed them (R175). That is a limit of LethAL's attribution, NOT a statement that your tests miss this code. Re-run with coverageMode "none" to score them: it runs every mutant against every green test and uses no attribution at all.`,
+      `[lethal] ${unplaceable.size} mutant(s) are reported no-coverage because coverage saw their object execute a member it could not NAME, not because nothing executed them (R175). That is a limit of LethAL's attribution, NOT a statement that your tests miss this code. Re-run with coverage off to score them (bcdev: "coverageMode": "none"; al-runner-v3: "alRunnerV3": {"coverage": "none"}): it runs every mutant against every green test and uses no attribution at all.`,
     );
   }
   if (refused.size > 0) {

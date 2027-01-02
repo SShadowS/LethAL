@@ -218,6 +218,15 @@ each one, and [`ROADMAP.md`](ROADMAP.md) indexes them.
 - **The `lethal verify` command that `lethal explain` suggests for a gap now has `--config <config>`** (R1614). Without it verify reads
   `<project>/lethal.config.json`, which is the wrong file when the run used another one. Put the run's config there. Six other texts, in
   `lethal --help` and in messages, were out of date and are corrected.
+- **The texts of `lethal --help`, of the warnings and of the caveats were compared with the code, and the wrong ones are corrected** (R1615).
+  Three of them gave advice that could do harm or did not work:
+  - The environment tool's line about a record of another run said that the record is stale and how to delete its environment. That run
+    can still be going on, and the line now says so.
+  - The warning `coverage-unplaceable` named a setting that al-runner v3 refuses. It now names the setting of each backend.
+  - The caveat `tests-narrowed` named only your own flags. A `bcdev` run also leaves out, by itself, the tests that write the Company table.
+- **Two warnings counted wrong** (R1615). `only-narrowed-run` left out the files of `--exclude`, and with `--exclude` alone it was not
+  printed. `resume-reusing-run` called a `timeout-killed` verdict that it runs again an 'error' verdict. Which verdicts a resume carries
+  has not changed.
 - **On al-runner v3, one test that never ends no longer stops the whole run** (R1591). A default run ended before the first mutant, without
   a report. Now the test is left out after the baseline, the other tests of its codeunit run once more without it, and the run goes on.
   The warning `baseline-timeout-left-out` names the test and the limit; `--baseline-timeout-ms` raises the limit for a test that is only slow.

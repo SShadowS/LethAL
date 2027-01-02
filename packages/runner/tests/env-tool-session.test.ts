@@ -878,7 +878,13 @@ describe("startEnvToolSession", () => {
     }
     expect(
       warnings.some(
-        (w) => w.includes("env-orphan") && w.includes("tool.exe env delete env-orphan"),
+        (w) =>
+          w.includes("env-tool crash-recovery record of another run, some-other-run") &&
+          w.includes("env-orphan") &&
+          // R1615: the folder is shared, so the other run may be going on: the advice says so.
+          w.includes(
+            "If that run is not going on any more, delete it with: tool.exe env delete env-orphan",
+          ),
       ),
     ).toBe(true);
   });
@@ -893,7 +899,7 @@ describe("startEnvToolSession", () => {
     } finally {
       warnSpy1.mockRestore();
     }
-    expect(warnings1.some((w) => w.includes("stale env-tool crash-recovery"))).toBe(false);
+    expect(warnings1.some((w) => w.includes("env-tool crash-recovery record"))).toBe(false);
 
     // `start()` always uses runId "r1" — pre-seed a record under that SAME id (as if this run
     // were retrying after already recording itself) and prove it is never reported back as stale.
@@ -911,7 +917,7 @@ describe("startEnvToolSession", () => {
     } finally {
       warnSpy2.mockRestore();
     }
-    expect(warnings2.some((w) => w.includes("stale env-tool crash-recovery"))).toBe(false);
+    expect(warnings2.some((w) => w.includes("env-tool crash-recovery record"))).toBe(false);
   });
 
   it("a failing deleteEnv does not throw out of teardown, and keeps the crash-recovery record", async () => {
