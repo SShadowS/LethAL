@@ -33,7 +33,7 @@ a field-wise read silently returned a fraction of a row and looked complete (R11
 
 The `order` field sets the place inside each section. Priority lives in coord.
 
-**36 of 1575 records have work left (`tracked: PR-NNN` names the coord task).**
+**37 of 1575 records have work left (`tracked: PR-NNN` names the coord task).**
 
 ---
 
@@ -1257,7 +1257,7 @@ The `order` field sets the place inside each section. Priority lives in coord.
 - **R1068** · Format/Evaluate/text-function generator family with a per-cell BC differential (PR-52): 325 of 326 cells equal; the one difference is the closing-date letter under GlobalLanguage (#8178) · [R1068.md](docs/roadmap/R1068.md) · closed 2026-11-16 — measured; one al-runner difference filed (#8178, R586 row 21)
 - **R1070** · Window t7's new close family on a partner project (SetFilter on a Boolean under GlobalLanguage 1030, 35 closes from one baseline-refused test) is kept on the daemon, measured clean; t7's new hang (X := '' under a blank-needing exit) is refused · [R1070.md](docs/roadmap/R1070.md) · done (0127aef5)
 - **R1071** · Keep census over the refusal ledger (PR-54): 74 of 75 refusal classes leave a kept serve daemon clean, none unclean; coverage 72 of 272 standing ledger texts; two close families of a partner project join the keep-list; inverting the keep-list awaits a ruling · [R1071.md](docs/roadmap/R1071.md) · done (77cb28a3)
-- **R1072** · Keep-list option (a): every census-CLEAN refusal class kept on the serve daemon (66 entries), with a drift guard that closes and re-runs on any sign of carried state · [R1072.md](docs/roadmap/R1072.md) · done (0735e693)
+- **R1072** · Keep-list option (a): every census-CLEAN refusal class kept on the serve daemon (66 entries), with a drift guard that closes and re-runs on any sign of carried state · [R1072.md](docs/roadmap/R1072.md) · tracked: PR-1076
 - **R1073** · Upstream issues the maintainer reported fixed, verified on al-runner edge-5a58a0f16 (PR-58): 7 fixed, 4 batch issues with their reported cause fixed, 2 at step 1 only, 3 still refused, 1 not verifiable by a repro; 13 regression entries added, 17 issues commented · [R1073.md](docs/roadmap/R1073.md) · closed 2026-11-16 — measured and commented upstream; the LethAL knock-ons below are left to their own items
 - **R1074** · The al-runner update's own memory gate skipped R992's small-job allowance and the unslotted heavy jobs, so the daily update was refused at 8.2 GiB used; it now shares the heavy-slot guard's inputs · [R1074.md](docs/roadmap/R1074.md) · done (f514b32d)
 - **R1075** · A resume onto a changed instrumented tree was silent when the resumed run had reused an earlier baseline (DO t8); the store now records baseline reuses, and the warning follows that lineage · [R1075.md](docs/roadmap/R1075.md) · done (8490d4f8)
