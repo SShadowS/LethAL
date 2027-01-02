@@ -7,6 +7,7 @@ import { CARRYABLE_VERDICTS } from "../src/resume";
 import {
   type MutantVerdict,
   PRUNED_BY_ENV_TEARDOWN,
+  PRUNED_NOTE,
   ResultsStore,
   STORE_BUSY_TIMEOUT_MS,
 } from "../src/store";
@@ -90,10 +91,12 @@ describe("ResultsStore", () => {
     store.recordMutant(second, mutantRow("killed", { astHash: "copied", carried: true }));
     store.recordMutant(second, mutantRow("known-survivor", { astHash: "lent" }));
     store.recordMutant(second, mutantRow("no-coverage", { astHash: "uncovered" }));
-    store.recordMutant(
-      second,
-      mutantRow("survived", { astHash: "pruned", failureNote: "pruned: no test reaches it" }),
-    );
+    // R1520: the query names the note's text, so this is the real note, also with a second note behind it.
+    for (const [astHash, failureNote] of [
+      ["pruned", PRUNED_NOTE],
+      ["pruned-2", `${PRUNED_NOTE}; another note`],
+    ])
+      store.recordMutant(second, mutantRow("survived", { astHash, failureNote }));
     // Measured; the file, the twin number and the operator version do not matter.
     store.recordMutant(
       second,
