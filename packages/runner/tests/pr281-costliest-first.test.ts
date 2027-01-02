@@ -7,6 +7,7 @@ import { mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { initParser } from "@lethal/engine";
+import { ownTimeout } from "@lethal/engine/own-timeout";
 import {
   REACH_PRUNE_ENV,
   UNIT_ORDER_ENV,
@@ -471,7 +472,7 @@ describe("PR-281: the split queue hands out the costliest scope first, through a
       if (was === undefined) Reflect.deleteProperty(process.env, REACH_PRUNE_ENV);
       else process.env[REACH_PRUNE_ENV] = was;
     }
-  }, 20_000);
+  }, ownTimeout(20_000));
 
   test("cost is TIME, not mutant count: the middle scope with slow tests goes before the scope with the most mutants and the manifest-first one", async () => {
     const root = await project();
