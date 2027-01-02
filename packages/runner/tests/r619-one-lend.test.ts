@@ -641,38 +641,43 @@ describe("R619 baseline-snapshot reuse (scoreBatch through runSession): T14's ca
   });
   // Red: leave the switch out of `verdictSwitches`, or take the tag away from it. That a resume, and so every verdict, is
   // refused both ways: r1453-kill-check-alone.test.ts.
-  test("R1606: a baseline made with LETHAL_V3_FRESH_SERVE_SAMPLES=1 is not lent to a session without it, nor the other way", async () => {
-    const ENV = "LETHAL_V3_FRESH_SERVE_SAMPLES";
-    const was = process.env[ENV];
-    const on = `${B1} fresh-serve-samples`;
-    try {
-      for (const [value, session, other] of [
-        [undefined, B1, on],
-        ["1", on, B1],
-      ] as const) {
-        if (value === undefined) Reflect.deleteProperty(process.env, ENV);
-        else process.env[ENV] = value;
-        const s = await snapshotCase({ snap: { backend: "al-runner-v3", runnerBuild: other } });
-        notReused(
-          s,
-          "snapshot-backend-build-changed",
-          backendBuild(
-            s.other,
-            `run ${s.other} ran on al-runner-v3 build ${other}, and this session runs ${session}; a v3 verdict is lent only to the same build (R586)`,
-          ),
-        );
-        // The control: the same value lends.
-        const same = await snapshotCase({
-          snap: { backend: "al-runner-v3", runnerBuild: session },
-        });
-        expect(same.error).toBeUndefined();
-        expect(reusedOf(same.events)).toHaveLength(1);
+  test.each([
+    ["LETHAL_V3_FRESH_SERVE_SAMPLES", "fresh-serve-samples"],
+    ["LETHAL_V3_CHECK_BESIDE_REQUEST", "check-beside-request"],
+  ])(
+    "R1606, R1619: a baseline made with %s=1 is not lent to a session without it, nor the other way",
+    async (ENV, tag) => {
+      const was = process.env[ENV];
+      const on = `${B1} ${tag}`;
+      try {
+        for (const [value, session, other] of [
+          [undefined, B1, on],
+          ["1", on, B1],
+        ] as const) {
+          if (value === undefined) Reflect.deleteProperty(process.env, ENV);
+          else process.env[ENV] = value;
+          const s = await snapshotCase({ snap: { backend: "al-runner-v3", runnerBuild: other } });
+          notReused(
+            s,
+            "snapshot-backend-build-changed",
+            backendBuild(
+              s.other,
+              `run ${s.other} ran on al-runner-v3 build ${other}, and this session runs ${session}; a v3 verdict is lent only to the same build (R586)`,
+            ),
+          );
+          // The control: the same value lends.
+          const same = await snapshotCase({
+            snap: { backend: "al-runner-v3", runnerBuild: session },
+          });
+          expect(same.error).toBeUndefined();
+          expect(reusedOf(same.events)).toHaveLength(1);
+        }
+      } finally {
+        if (was === undefined) Reflect.deleteProperty(process.env, ENV);
+        else process.env[ENV] = was;
       }
-    } finally {
-      if (was === undefined) Reflect.deleteProperty(process.env, ENV);
-      else process.env[ENV] = was;
-    }
-  });
+    },
+  );
   test("R857: under --isolate-tests a resume looks at no snapshot and records none", async () => {
     const s = await snapshotCase({
       snap: { backend: "al-runner-v3", runnerBuild: B1 },

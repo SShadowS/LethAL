@@ -71,6 +71,7 @@ import {
   AlRunnerV3ServeFallbackWarmupError,
   CARRY_SKIP_ENV,
   CARRY_WALK_ENV,
+  CHECK_BESIDE_REQUEST_ENV,
   FRESH_SERVE_SAMPLES_ENV,
   KILL_CHECK_ALONE_ENV,
   KILL_CHECK_INCOMPLETE,
@@ -80,6 +81,7 @@ import {
   readCarrySkip,
   readFreshServeSamples,
   readKillCheckAlone,
+  readOnSwitch,
   refusedReachedNoteOf,
 } from "./al-runner-v3-backend";
 import {
@@ -10078,6 +10080,7 @@ async function runSessionBody(
     [CARRY_SKIP_ENV]: !carrySkip,
     [KILL_CHECK_ALONE_ENV]: readKillCheckAlone(),
     [FRESH_SERVE_SAMPLES_ENV]: readFreshServeSamples(),
+    [CHECK_BESIDE_REQUEST_ENV]: readOnSwitch(CHECK_BESIDE_REQUEST_ENV),
   };
   reachTrace?.start();
   const caps = cfg.backend.capabilities();
@@ -11140,13 +11143,16 @@ async function runSessionBody(
   // PR-340: the carry-walk knob is in the digest only when OFF on al-runner-v3 (default on), so a walk-on
   // run keeps every digest; the same digest with the knob the other way names the store a change must refuse.
   const carryApplies = isLocalRunner(caps.kind);
-  // R1453, R1606: the opt-in switches: in every digest of the run, and in its settings, only when on.
+  // R1453, R1606, R1619: the opt-in switches: in every digest of the run, and in its settings, only when on.
   const v3OptIns = {
     ...(carryApplies && verdictSwitches[KILL_CHECK_ALONE_ENV]
       ? { v3KillCheckAlone: true as const }
       : {}),
     ...(carryApplies && verdictSwitches[FRESH_SERVE_SAMPLES_ENV]
       ? { v3FreshServeSamples: true as const }
+      : {}),
+    ...(carryApplies && verdictSwitches[CHECK_BESIDE_REQUEST_ENV]
+      ? { v3CheckBesideRequest: true as const }
       : {}),
   };
   // PR-347: `refusedCutTail` (PR-297) is on unless `false`; the key is in the digest only when on. A backend with no such

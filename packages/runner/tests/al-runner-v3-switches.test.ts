@@ -44,6 +44,9 @@ describe("R1544: the LETHAL_V3_* switches", () => {
     expect(key({ LETHAL_V3_FRESH_SERVE_SAMPLES: true })).toBe(
       "v s fresh-serve-samples environment-saas",
     );
+    expect(key({ LETHAL_V3_CHECK_BESIDE_REQUEST: true })).toBe(
+      "v s check-beside-request environment-saas",
+    );
     expect(key({ LETHAL_V3_CARRY_SKIP: true, LETHAL_V3_REACH_PRUNE: true })).toBe(
       "v s reach-prune carry-skip-off environment-saas",
     );
