@@ -10,6 +10,7 @@ import type {
   TestMethodRef,
   TestVerdict,
 } from "../src/backend";
+import type { RunEvent } from "../src/events";
 import {
   ReachPruneError,
   lendingRunnerBuild,
@@ -325,6 +326,8 @@ class StubBackend implements ExecutionBackend {
   /** PR-297: `alRunnerV3.refusedCutTail` is on. */
   refusedCutTail?: boolean;
   survivorNote?: (covering: readonly TestMethodRef[]) => string | undefined;
+  /** R1607: why this session may not prune. */
+  reachPruneRefusal?: () => string | undefined;
   useCoveringBudgets(mutantId: string, budgets: readonly { readonly ref: TestMethodRef }[]): void {
     this.budgetCalls.push({
       mutantId,
@@ -387,6 +390,7 @@ async function run(
     resume?: "last" | number;
     tag?: string;
     reachPrune?: false;
+    emit?: Array<(e: RunEvent) => void>;
     project?: Awaited<ReturnType<typeof makeProject>>;
   } = {},
 ) {
@@ -671,6 +675,58 @@ describe("PR-303: other sessions never inherit pruning", () => {
       expect([...tests].sort()).toEqual(FULL);
     }
     for (const mut of report.mutants) expect(mut.failureNote ?? "").not.toContain("pruned:");
+  });
+});
+
+describe("R1607: a session in which LethAL's Sleep rule applies", () => {
+  // B1 never reaches the site, and under a mutant its pass scores `error`, as a covered Sleep does. Red: prune anyway.
+  const make = (refusal: string | undefined) => {
+    const b = new StubBackend(
+      (mutant, r) => (mutant !== null && r.method === "B1" ? "error" : "pass"),
+      onlyA1,
+    );
+    // The fields the v3 backend gives a pass that ran a `Sleep`; a bare `error` would read as a broken transport.
+    b.extra = (mutant, r) =>
+      mutant !== null && r.method === "B1"
+        ? {
+            runnerRow: "runner-refused",
+            operation: "completed-accepted",
+            failureMessage: "[v3-sleep-noop] covered Sleep",
+          }
+        : {};
+    b.reachPruneRefusal = () => refusal;
+    return b;
+  };
+
+  test("nothing is left out, the verdicts are the flag-off run's, and the run says why once per batch", async () => {
+    const off = await run(make("WHY"), undefined);
+    const events: RunEvent[] = [];
+    const backend = make("WHY");
+    const on = await run(backend, "on", { emit: [(e) => events.push(e)] });
+    expect(off.mutants.length).toBeGreaterThan(0);
+    expect(off.mutants.every((x) => x.verdict === "error")).toBe(true);
+    expect(on.mutants.map((x) => x.verdict)).toEqual(off.mutants.map((x) => x.verdict));
+    for (const tests of backend.prefetched.flatMap((p) => [...p.values()]))
+      expect([...tests].sort()).toEqual(FULL);
+    const said = events.flatMap((e) =>
+      e.type === "warning" && e.code.startsWith("reach-prune") ? [`${e.code}|${e.message}`] : [],
+    );
+    expect(said).toEqual([
+      "reach-prune-off|[lethal] reach-prune-off: batch 0:LETHAL_V3_REACH_PRUNE=on left no test out: WHY",
+    ]);
+  });
+
+  test("control: without a refusal B is left out, and its error is not seen", async () => {
+    const on = await run(make(undefined), "on");
+    expect(on.mutants.length).toBeGreaterThan(0);
+    expect(on.mutants.every((x) => x.verdict === "survived")).toBe(true);
+  });
+
+  test("with the switch off a refusal says nothing", async () => {
+    const events: RunEvent[] = [];
+    await run(make("WHY"), undefined, { emit: [(e) => events.push(e)] });
+    const codes = events.flatMap((e) => (e.type === "warning" ? [e.code] : []));
+    expect(codes.filter((c) => c.startsWith("reach-prune"))).toEqual([]);
   });
 });
 

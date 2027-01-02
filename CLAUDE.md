@@ -37,6 +37,7 @@ below exist: `docs/claude-md-background.md`.
    `CI=true`, and refuses new or changed snapshots. **Never a bare `bun test`:** it does not typecheck, and a timed-out
    test can write its snapshot under the next test's name. Add a snapshot on purpose with
    `bun test --update-snapshots <file>`. Only one verify runs at a time; it queues and says so.
+   Before the full run, `bun scripts/verify.ts --guards` (50 s) runs only the tests that compare our own files with lists; it is no VERIFY (exit 4).
 4. `bun run compile:fixtures` after touching any `.al` under `fixtures/`: nothing else compiles them, and a broken test
    fixture leaves the live gate measuring the old build (R56).
 - Biome: only on files you touched (`bunx biome check <paths>`); the whole tree has old debt.

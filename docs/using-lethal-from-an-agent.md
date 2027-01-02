@@ -1682,6 +1682,9 @@ Stated so a consumer does not read an absence as a finding.
   - **Who is hit:** tests that open a page with controls in a Premium-only area, for example `Manufacturing`, or in your app's
     own area that only Premium enables, while your company is Essential. In 86 projects these were 87 green tests and 5 kills,
     nearly all in one Microsoft app. A test that sets the areas itself, through `Library - Application Area`, is not hit.
+  - **A product can also have an area of its own that stays off until the product is set up** (R1610, measured on BC 28.4). Then BC hides whole page
+    parts too, and a `TestPage` fails with `The part with ID = ... was not found on the page.` On such a server the test is red because of the
+    setup, not because of the test, the product's code or LethAL. The way out is the product's own setup in the company where the tests run.
   - **How to check a kill:** open its killing test. If it uses a `TestPage`, compare the control's `ApplicationArea` (its own,
     else its group's or page's) with what your company shows.
   - **The way out:** run that test on BC, without a mutant, outside LethAL (your CI or the AL Test Tool), in a company with the

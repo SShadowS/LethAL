@@ -213,6 +213,8 @@ card demo is in [examples/gift-card/README.md](examples/gift-card/README.md#run-
     `--workers 2` or more), and `"isolation": "test"` in the `alRunnerV3` section. Without packing it says so in one line
     and sends everything in one step. Under the default isolation `auto`, it splits nothing: a test codeunit that `auto`
     runs one test at a time is not split.
+  - **Finer steps:** `LETHAL_V3_PREFETCH_STEPS=doubling` sends 1, 1, 2, 4, 8 ... codeunits a step, by the same rules. It
+    also splits a mutant with only two or three covering codeunits. It is new, and not measured on a full run yet.
   - **What it gave:** on one large project, a full run with two steps and the last window's order was clearly shorter,
     with every verdict and every killing test unchanged. On a Microsoft app, two steps changed no verdict either.
   - **Why it is off by default** (the owner's ruling, 2026-12-17): under the default isolation `auto` it would change no
@@ -221,8 +223,8 @@ card demo is in [examples/gift-card/README.md](examples/gift-card/README.md#run-
 - **A shorter check of each kill, off by default** (R1453). LethAL repeats every kill before it counts it. Normally it
   repeats the killing test together with the tests before it in its codeunit. With `LETHAL_V3_KILL_CHECK_ALONE=1` it first
   runs the killing test alone. If that does not confirm the kill, the normal check follows, and it must succeed twice when the
-  test had passed alone. It does nothing for a test codeunit that runs one test at a time, as under isolation `auto`. It
-  is new, and not measured on a full run yet. A run with it cannot resume one without it.
+  test had passed alone. It does nothing for a test codeunit whose tests run one at a time, such as one that isolation
+  `auto` moved to `method`. It is new, and not measured on a full run yet. A run with it cannot resume one without it.
 - **A shorter check of the baseline, off by default** (R1606). When one al-runner process runs the whole baseline, LethAL runs a few
   test codeunits again, each in a process of its own, and compares. Each of those processes normally compiles your app again. With
   `LETHAL_V3_FRESH_SERVE_SAMPLES=1` only one of them does; the others read the first compile. If any comparison differs,

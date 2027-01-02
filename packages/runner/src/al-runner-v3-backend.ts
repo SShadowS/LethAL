@@ -222,6 +222,7 @@ import {
   serveRowFieldsFor,
   sleepRuleLine,
   sleepRuleRetiredFor,
+  staleBufferServedFor,
   stopGroupsFor,
 } from "./al-runner-v3-pins";
 import {
@@ -268,7 +269,7 @@ import {
   type V3PrefetchSteps,
   type V3StepRecord,
   readPrefetchSteps,
-  stepOneOf,
+  stepsOf,
   stepsSummary,
 } from "./al-runner-v3-two-steps";
 import {
@@ -611,6 +612,8 @@ export function judgeCarryRequest(a: {
   readonly n: number;
   readonly rows: readonly V3Row[];
   readonly stopSeconds: number;
+  /** R1201: lifts `staleBufferGuard` (`staleBufferServedFor`). */
+  readonly staleBufferServed: boolean;
 }):
   | { readonly reason: string }
   | {
@@ -638,7 +641,7 @@ export function judgeCarryRequest(a: {
     };
   // B1: classify exactly as the ordinary path does. A refusal marker without notRun, a RUNNER_REFUSAL
   // text, an OnRun or timeout row and a notRun row are never a pass or a fail: the walk is not sound.
-  // PR-396: a #8721 stale-buffer row reads error here too, so the walk fails rather than kills.
+  // PR-396: while the guard is on, a #8721 stale-buffer row reads error here too, so the walk fails rather than kills.
   const verdicts = new Map<string, TestVerdict["outcome"]>();
   for (const [k, r] of map) {
     const v = staleBufferGuard(
@@ -649,6 +652,7 @@ export function judgeCarryRequest(a: {
         0,
         undefined,
       ),
+      a.staleBufferServed,
     );
     if (v.outcome !== "pass" && v.outcome !== "fail")
       return {
@@ -679,6 +683,8 @@ export function judgeCarryWalk(a: {
   readonly answers: readonly (readonly V3Row[])[];
   /** The `--test-timeout` the daemon runs with: `v3RowVerdict` judges a timeout row against it. */
   readonly stopSeconds: number;
+  /** R1201: lifts `staleBufferGuard` (`staleBufferServedFor`). */
+  readonly staleBufferServed: boolean;
 }): CarryWalkResult {
   const failed = (reason: string): CarryWalkResult => ({ kind: "failed", reason });
   if (a.answers.length !== 3) return failed(`${a.answers.length} answers, not 3`);
@@ -694,6 +700,7 @@ export function judgeCarryWalk(a: {
       n: i + 1,
       rows,
       stopSeconds: a.stopSeconds,
+      staleBufferServed: a.staleBufferServed,
     });
     if ("reason" in one) return failed(one.reason);
     byKey.push(one.map);
@@ -1478,7 +1485,7 @@ export interface AlRunnerV3Config {
   readonly unitOrder?: V3UnitOrder;
   /** PR-592: the split queue's look-ahead in windows (Infinity: no bound). Internal. Unset: `LETHAL_V3_LOOKAHEAD`. */
   readonly lookAhead?: number;
-  /** R1453: the two-step send. Internal. Unset: `LETHAL_V3_PREFETCH_STEPS`. */
+  /** R1453: the send in steps. Internal. Unset: `LETHAL_V3_PREFETCH_STEPS`. */
   readonly prefetchSteps?: V3PrefetchSteps;
   /** R1453: a kill is checked with its killing test alone first. Internal. Unset: `LETHAL_V3_KILL_CHECK_ALONE`. */
   readonly killCheckAlone?: boolean;
@@ -2079,7 +2086,7 @@ export function decodeV3Rows(
 /**
  * PR-396 (spec docs/superpowers/specs/2026-11-23-pr396-v3-stale-buffer-guard.md): BC's stale-record error, which al-runner
  * raises in upstream #8721's shape (a stale record buffer after a failed `Insert` of a copy; fix in draft #8801). On DO both
- * v3 kills that carry it (M13065, M13625) PASS on BC, so a v3 kill with this text is not trusted.
+ * v3 kills that carry it (M13065, M13625) PASS on BC, so a v3 kill with this text is not trusted while the guard is on.
  */
 export const V3_STALE_BUFFER_TEXT =
   "cannot be saved because some information on the page is not up-to-date";
@@ -2089,11 +2096,13 @@ export const V3_STALE_BUFFER_NOTE =
 /**
  * PR-396: a FAILED row under a mutant whose message holds #8721's text becomes `error` (a runner error, kept text plus
  * `V3_STALE_BUFFER_NOTE`), so it kills nothing. It deliberately carries no `V3_NOT_RUN_SUFFIX`: PR-144's recheck would
- * re-run it alone, where #8721 fails the same way and the false kill would be "recovered". Remove when every al-runner build
- * that LethAL allows passes the repro (R1201): leg C's `stale-buffer-served` records it per build.
+ * re-run it alone, where #8721 fails the same way and the false kill would be "recovered".
+ * R1201: `served` (`staleBufferServedFor`) lifts it for a build whose own gate saw the repro pass: the one shape known to
+ * raise where BC does not is gone there. Remove the guard when every al-runner build that LethAL allows passes the repro.
  */
-export function staleBufferGuard(v: TestVerdict): TestVerdict {
-  if (v.outcome !== "fail" || !(v.failureMessage ?? "").includes(V3_STALE_BUFFER_TEXT)) return v;
+export function staleBufferGuard(v: TestVerdict, served: boolean): TestVerdict {
+  if (served || v.outcome !== "fail" || !(v.failureMessage ?? "").includes(V3_STALE_BUFFER_TEXT))
+    return v;
   return {
     ...v,
     outcome: "error",
@@ -2472,11 +2481,13 @@ export function rawFailRow(call: CallRows, ref: TestMethodRef): V3Row | undefine
 function rowOutcome(
   call: CallRows | undefined,
   ref: TestMethodRef,
+  staleBufferServed: boolean,
 ): TestVerdict["outcome"] | undefined {
   const row = call === undefined ? undefined : soleRow(call, ref);
   if (call === undefined || row === undefined) return undefined;
   return staleBufferGuard(
     v3RowVerdict(ref, row, call.stopSeconds, call.wallMs, undefined, call.callId),
+    staleBufferServed,
   ).outcome;
 }
 
@@ -3155,6 +3166,10 @@ export interface V3EntriesStats {
   keptCuts: number;
   /** R1604: requests sent again for an unproven answer, on a daemon whose own warm-up held a kept refusal. */
   unprovenAgain: number;
+  /** R1609: daemons closed because a thrown-away answer held a row LethAL does not keep. */
+  discardedUnkept: number;
+  /** R1609: warm-up answers thrown away for a missing test that held such a row; their daemon stays in use. */
+  warmupsDiscardedUnkept: number;
   /** PR-94: prefetch and live requests sent with `runSelectedOnly` (every entry whole or a prefix cut), the
    *  excluded tests in them, and the requests with a cut entry that could not be flagged. */
   selectedOnlyRequests: number;
@@ -3251,6 +3266,7 @@ export interface V3EntriesStats {
    * found but refused (another codeunit, or a kill that did not come from the prefetch, or a pair that
    * did not run after it). `liveRequests = pairBatchRequests +` the old per-kill formula over the
    * kills that took today's path; a served pair adds no live request and no bound check of its own.
+   * With `LETHAL_V3_KILL_CHECK_ALONE` a kill can send up to three live requests of its own, so the formula does not hold.
    * That old formula (and `pairRequests` above) holds only over kills that took today's path:
    * `pairRequests` also counts reproductions served from the batch.
    */
@@ -3343,6 +3359,8 @@ function newLaneStats(): Omit<V3EntriesStats, V3PhaseTimer> {
     unprovenOther: 0,
     keptCuts: 0,
     unprovenAgain: 0,
+    discardedUnkept: 0,
+    warmupsDiscardedUnkept: 0,
     selectedOnlyRequests: 0, // PR-94, per lane under PR-99
     selectedOnlyTestsSkipped: 0,
     selectedOnlyRefusedGapped: 0,
@@ -3839,7 +3857,8 @@ class PrefetchState {
   pairStore = new Map<string, StoredPair>();
   /**
    * R1453 (`LETHAL_V3_KILL_CHECK_ALONE`): the kills whose killing test was checked alone and did not confirm, by mutant and
-   * test. None is checked alone again. `true`: the test PASSED under the mutant, so the whole pair must confirm twice.
+   * test. This lane checks none of them alone again. `true`: the test PASSED under the mutant, so the whole pair must confirm twice.
+   * Kept over this lane's prefetches, until the next layout: cleared, a kill that failed its check could pass an easier one.
    */
   unsettledAlone = new Map<string, boolean>();
   /** R912: the time left of `--time-budget`, set only while this lane's `prefetchMutants` runs. */
@@ -4037,6 +4056,8 @@ class Lane {
   private readonly deployTaken = new Set<string>();
   /** PR-100: this lane has started a mutant-phase daemon (a redeploy after that is `after-deploy`). */
   startedMutantDaemon = false;
+  /** R1453: this lane's closes that cost a warm-up, without those whose request goes again: what PR-250's guard is told of. */
+  countedCloses = 0;
   /** PR-918 (R1223, form G): the nonce line `login-ids.txt` holds while a confirm, pair or repro request is in flight. */
   loginNonce: string | undefined;
   /** PR-918: a kill-pair request (`sendKillPairOn`, `batchKillPairs`) is being sent: its callers set this. */
@@ -4246,6 +4267,8 @@ export class AlRunnerV3Backend implements ExecutionBackend {
   private loginReplayFact = false;
   /** See `ExecutionBackend.mocksEndWithCodeunit`; read in `status()`. */
   mocksEndWithCodeunit = false;
+  /** R1201: this build's own gate saw the stale-record repro pass, so `staleBufferGuard` is lifted; read in `status()`. */
+  private staleBufferServed = false;
   private loginReplayNoticed = false;
   /**
    * PR-256: over every lane, counted only for an entry of an answer that stood: `skipped`, the skips that are
@@ -5025,15 +5048,16 @@ export class AlRunnerV3Backend implements ExecutionBackend {
       }
     }
     // PR-545: a LIVE request's close belongs to the mutant ACTIVE on the lane (a live NONE request has none); only a
-    // refusal counts toward its cap.
+    // refusal counts toward its cap. R1609: not one whose request goes again: the re-send's own close counts.
     const mutantId =
       phase === "live" && lane.lastActivated !== null ? lane.lastActivated : undefined;
-    if (mutantId !== undefined && reason === "refusal") {
+    if (mutantId !== undefined && reason === "refusal" && eventOnly?.resent !== true) {
       const st = this.churnOf(mutantId);
       st.refusals += 1;
       st.lastText = detail?.text ?? eventOnly?.text ?? family ?? "";
     }
     if (V3_ROUTINE_CLOSES.has(reason)) return;
+    if (eventOnly?.resent !== true) lane.countedCloses += 1;
     const evFamily = family ?? eventOnly?.family;
     const evText = detail?.text ?? eventOnly?.text;
     const evTest = detail?.test ?? eventOnly?.test;
@@ -5667,6 +5691,7 @@ export class AlRunnerV3Backend implements ExecutionBackend {
     this.sleepRuleRetired = sleepRuleRetiredFor(this.contract, reported, binarySha256);
     this.serveRowFields = serveRowFieldsFor(reported, binarySha256); // R782
     this.mocksEndWithCodeunit = mocksEndWithCodeunitFor(gatedRecord);
+    this.staleBufferServed = staleBufferServedFor(gatedRecord);
     // PR-256 (rule 7): the flag needs the build fact; no silent fallback.
     this.stopGroupsFact = stopGroupsFor(gatedRecord);
     if (this.cfg.stopGroups === true && !this.stopGroupsFact)
@@ -5725,7 +5750,7 @@ export class AlRunnerV3Backend implements ExecutionBackend {
     if (refusals.length > 0) return { ok: false, details: refusals.join("\n") };
     return {
       ok: true,
-      details: `${reported}; ${v3ContractSummary(this.contract)}${probeNote !== "" ? `; ${probeNote}` : ""}; §6 Sleep rule ${this.sleepRuleRetired ? "retired" : "applies"} (R779); baseline batching: ${this.baselineBatchingWhyOff === undefined ? "allowed" : `off (${this.baselineBatchingWhyOff})`} (PR-114a)${this.baselineBatchingKnobOff ? `; baseline batching turned off by ${BASELINE_BATCHING_ENV}=off (PR-235)` : ""}${process.env[REACH_PRUNE_ENV] === "on" ? `; test codeunits that cannot reach a mutant's site left out by ${REACH_PRUNE_ENV}=on (PR-303)` : ""}${this.unitOrderKnob === "costliest" ? `; procedure scopes handed out costliest first by ${UNIT_ORDER_ENV}=costliest (PR-281)` : ""}${this.unitOrderKnob === "manifest" ? `; procedure scopes in manifest order by ${UNIT_ORDER_ENV}=manifest (R1468: the default asks for a batch's last window costliest first)` : ""}${this.lookAheadKnob !== 1 ? `; split look-ahead ${this.lookAheadKnob === Number.POSITIVE_INFINITY ? "unbounded" : `${this.lookAheadKnob} windows`} by ${LOOKAHEAD_ENV} (PR-592)` : ""}${this.testWindowMethodsKnob !== undefined ? `; window cap ${this.testWindowMethodsKnob} test methods a lane by ${TEST_WINDOW_METHODS_ENV} (PR-644; test-only, not for production)` : ""}${this.entries ? `; transport serve-entries (R635), secondEcho ${this.cfg.secondEcho !== false}; ${this.echoDropLine()}` : ""}${this.cfg.serveFallbackWarmup !== undefined ? `; transport one-shot (the serve-entries default fell back at the warm-up: ${this.cfg.serveFallbackWarmup}; R786)` : ""}`,
+      details: `${reported}; ${v3ContractSummary(this.contract)}${probeNote !== "" ? `; ${probeNote}` : ""}; §6 Sleep rule ${this.sleepRuleRetired ? "retired" : "applies"} (R779); baseline batching: ${this.baselineBatchingWhyOff === undefined ? "allowed" : `off (${this.baselineBatchingWhyOff})`} (PR-114a)${this.baselineBatchingKnobOff ? `; baseline batching turned off by ${BASELINE_BATCHING_ENV}=off (PR-235)` : ""}${process.env[REACH_PRUNE_ENV] === "on" ? this.reachPruneDetail() : ""}${this.unitOrderKnob === "costliest" ? `; procedure scopes handed out costliest first by ${UNIT_ORDER_ENV}=costliest (PR-281)` : ""}${this.unitOrderKnob === "manifest" ? `; procedure scopes in manifest order by ${UNIT_ORDER_ENV}=manifest (R1468: the default asks for a batch's last window costliest first)` : ""}${this.lookAheadKnob !== 1 ? `; split look-ahead ${this.lookAheadKnob === Number.POSITIVE_INFINITY ? "unbounded" : `${this.lookAheadKnob} windows`} by ${LOOKAHEAD_ENV} (PR-592)` : ""}${this.testWindowMethodsKnob !== undefined ? `; window cap ${this.testWindowMethodsKnob} test methods a lane by ${TEST_WINDOW_METHODS_ENV} (PR-644; test-only, not for production)` : ""}${this.entries ? `; transport serve-entries (R635), secondEcho ${this.cfg.secondEcho !== false}; ${this.echoDropLine()}` : ""}${this.cfg.serveFallbackWarmup !== undefined ? `; transport one-shot (the serve-entries default fell back at the warm-up: ${this.cfg.serveFallbackWarmup}; R786)` : ""}`,
     };
   }
 
@@ -6988,7 +7013,7 @@ export class AlRunnerV3Backend implements ExecutionBackend {
     mutantId: string,
   ): { readonly codeunits: ReadonlySet<number>; readonly liveMs: number } | undefined {
     const r = this.stepRecords.get(mutantId);
-    return this.prefetchStepsKnob === 2 && r?.end === "left-out"
+    return this.prefetchStepsKnob !== "count" && r?.end === "left-out"
       ? { codeunits: r.rest, liveMs: r.liveMs }
       : undefined;
   }
@@ -10571,6 +10596,20 @@ export class AlRunnerV3Backend implements ExecutionBackend {
     return this.seams.sleepRuleRetired ?? this.sleepRuleRetired;
   }
 
+  /** R1607: under the §6 Sleep rule a green test that misses the site can still score `error`, so it must run. */
+  reachPruneRefusal(): string | undefined {
+    return this.sleepRuleRetiredForParallel()
+      ? undefined
+      : "the §6 Sleep rule applies on this al-runner build, so a test that never reaches the mutated statement can still score the mutant error (R1607)";
+  }
+
+  /** What `status()` says of the switch when it is on. */
+  reachPruneDetail(): string {
+    return this.reachPruneRefusal() === undefined
+      ? `; test codeunits that cannot reach a mutant's site left out by ${REACH_PRUNE_ENV}=on (PR-303)`
+      : `; ${REACH_PRUNE_ENV}=on leaves no test out while the Sleep rule applies (R1607)`;
+  }
+
   /** R766 (b): the first latch of this batch and the mutant behind it, or `undefined`. */
   latched(): { readonly mutantId: string; readonly why: string } | undefined {
     return this.latchBy;
@@ -11035,6 +11074,16 @@ export class AlRunnerV3Backend implements ExecutionBackend {
   private async runOn(lane: Lane, ref: TestMethodRef, opts: RunOpts): Promise<TestVerdict> {
     const seen = { alone: false, tail: false };
     const v = await this.runRow(lane, ref, opts, seen);
+    // R1453: a kill measured alone is confirmed and reproduced alone, never by a whole pair. This test passed alone under this
+    // mutant before, so its kill needs two whole pairs.
+    if (
+      seen.alone &&
+      opts.alone !== true &&
+      lane.lastActivated !== null &&
+      v.outcome === "fail" &&
+      lane.prefetch.unsettledAlone.get(aloneKey(lane.lastActivated, ref)) === true
+    )
+      return { ...uncheckedTwice(ref), selection: "alone" };
     // PR-545: a kill a measured test found stands; the cap never reaches a killed mutant.
     // Only a `fail` exempts: a timeout can end unstable or error, and its closes count toward the guard anyway.
     if (lane.lastActivated !== null && v.outcome === "fail")
@@ -11344,7 +11393,7 @@ export class AlRunnerV3Backend implements ExecutionBackend {
     if (lane.lastActivated === null)
       return startCoverage !== undefined ? { ...rowVerdict, startCoverage } : rowVerdict;
     // PR-396: under a mutant only (a baseline row above is left as it is).
-    const guarded = staleBufferGuard(rowVerdict);
+    const guarded = staleBufferGuard(rowVerdict, this.staleBufferServed);
     // PR-570 (R1285): a pass after a non-covering test that did not pass under the mutant carries a note. Set here, so
     // every later `return verdict` keeps it and every error built below does not.
     const verdict =
@@ -11816,6 +11865,7 @@ export class AlRunnerV3Backend implements ExecutionBackend {
           n: answers.length,
           rows,
           stopSeconds: s,
+          staleBufferServed: this.staleBufferServed,
         });
         if ("reason" in one) {
           await this.closeUnkeptWalk(lane, answers, servedBy, mode, echoId);
@@ -11823,7 +11873,14 @@ export class AlRunnerV3Backend implements ExecutionBackend {
         }
       }
     }
-    const out = judgeCarryWalk({ mutantId, echoId, expected, answers, stopSeconds: s });
+    const out = judgeCarryWalk({
+      mutantId,
+      echoId,
+      expected,
+      answers,
+      stopSeconds: s,
+      staleBufferServed: this.staleBufferServed,
+    });
     await this.closeUnkeptWalk(lane, answers, servedBy, mode, echoId);
     return out;
   }
@@ -13722,6 +13779,12 @@ export class AlRunnerV3Backend implements ExecutionBackend {
         `[lethal] al-runner-v3-selected-only-scan-gap: with runSelectedOnly, the warm-up's entry for codeunit ${cu} gave no row for ${[...new Set(miss)].join(", ")}, tests LethAL knows. al-runner's test scan is shallow and missed them. The answer was discarded, the warm-up re-sent without the flag, and this codeunit is never flagged again this session (PR-94, PR-741)`,
       );
     }
+    // R1609: counted only. The re-send runs on the daemon its caller holds; the same refusal in it refuses the warm-up.
+    if (
+      unkeptRowReason(answer.sent.flatMap((e) => serveLines(answer.rows.get(e.id) ?? []))) !==
+      undefined
+    )
+      lane.stats.warmupsDiscardedUnkept += 1;
     // Review m1: the re-send is a second warm-up request (its own bound check), so R652's `boundChecks = warmups + ...`
     // still holds. R960's first-warm-up fallback (`warmups === 1`) then no longer fires for it: a batch refusal of the
     // re-send fails by name.
@@ -14317,6 +14380,8 @@ export class AlRunnerV3Backend implements ExecutionBackend {
           rows: decoded.rows,
           selectedOnly: selectedOnly.flag,
           ...(decoded.cut !== undefined ? { cut: decoded.cut } : {}),
+          // R1609: so that a test the stop skipped is not read as a refusal
+          ...(stopGroups !== undefined ? { stop: { groups: stopGroups } } : {}),
           noEcho: { hashes, fallback },
         };
       }
@@ -14745,10 +14810,28 @@ export class AlRunnerV3Backend implements ExecutionBackend {
         this.prefetchBatch.ran = batchBefore.ran;
       }
     };
+    // R1609: a thrown-away answer that goes again on the same daemon never reaches the unkept-row close below. Marked
+    // `resent`: if the re-send meets the refusal again, its own close counts. Not a timeout, a cost of its own (R1566).
+    // True when it closed.
+    const closeIfUnkept = async (): Promise<boolean> => {
+      const bad = unkeptRowReason(sent.flatMap((e) => serveLines(rows.get(e.id) ?? [])));
+      if (bad === undefined) return false;
+      lane.stats.discardedUnkept += 1;
+      await this.closeLaneIn(
+        phase === "prefetchMs" ? "prefetch" : "live",
+        lane,
+        bad.reason,
+        bad.family,
+        bad,
+        bad.reason === "timeout" ? undefined : { resent: true },
+      );
+      return true;
+    };
     // PR-679 (review B1, S2): a no-echo answer that keeps no verdict. Discarded and counted once; the same groups
     // go again WITH their echoes, judged by today's rules. A cut answer's daemon is already killed (R895); a batch
     // refusal's daemon holds refused rows, so it is closed as an unkept row closes it. A kept refusal before the last
-    // entry (PR-680 review S3) leaves the daemon as PR-56 keeps it, armed by `sendInFlight`: the re-send runs on it.
+    // entry (PR-680 review S3) leaves the daemon as PR-56 keeps it, armed by `sendInFlight`: the re-send runs on it,
+    // unless another row of the answer closes it (R1609).
     const fallback = answer.noEcho?.fallback;
     if (fallback !== undefined) {
       uncount();
@@ -14767,6 +14850,7 @@ export class AlRunnerV3Backend implements ExecutionBackend {
           // R1566: not a cut, whose time-out is a cost of its own
           fallback === "batch" ? { resent: true } : undefined,
         );
+      else await closeIfUnkept();
       return this.requestOne(lane, groups, phase, mode, groupCount, alone, true, {
         ...tag,
         resend: "echo-fallback",
@@ -14799,9 +14883,11 @@ export class AlRunnerV3Backend implements ExecutionBackend {
             `[lethal] al-runner-v3-selected-only-scan-gap: with runSelectedOnly, codeunit ${cu}'s entry gave no row for ${[...new Set(miss)].join(", ")}, tests LethAL knows. al-runner's test scan is shallow and missed them. The answer was discarded, the request re-sent without the flag, and this codeunit is never flagged again this session (PR-94)`,
           );
         }
+        // R1609: a fresh daemon is not marked, so the re-send could drop its echoes and close once more: they are forced.
+        const closed = await closeIfUnkept();
         // The codeunit is now in neverFlag, so `sendInFlight` strips any pair cut (PR-102, H1).
         // PR-679: a re-send of an echoed fallback keeps its echoes (its fallback must not come back).
-        return this.requestOne(lane, groups, phase, mode, groupCount, alone, echoForced, {
+        return this.requestOne(lane, groups, phase, mode, groupCount, alone, echoForced || closed, {
           ...tag,
           resend: "scan-gap",
         });
@@ -15663,7 +15749,7 @@ export class AlRunnerV3Backend implements ExecutionBackend {
     return this.lookAheadKnob;
   }
 
-  /** R1453: the two-step send (`2`), its count only (`count`), or undefined (off). */
+  /** R1453: the send in steps (`2` or `doubling`), the count only (`count`), or undefined (off). */
   prefetchSteps(): V3PrefetchSteps | undefined {
     return this.prefetchStepsKnob;
   }
@@ -15796,17 +15882,23 @@ export class AlRunnerV3Backend implements ExecutionBackend {
     }
     const unitOfGroup = (g: EntryGroup): number => unitOfMutant.get(g.mutantId) ?? 0;
     const unitOf = unitSizes === undefined ? undefined : unitOfGroup;
-    // R1453: the mutants two steps could split, with step 1's codeunits. Empty with the switch unset.
-    const firsts = new Map<string, ReadonlySet<number>>();
+    // R1453: the mutants that steps could split, with each step's codeunits. Empty with the switch unset.
+    const stepsBy = new Map<string, readonly ReadonlySet<number>[]>();
     if (this.prefetchStepsKnob !== undefined)
       for (const p of plans) {
-        const first = this.stepOne(p);
-        if (first !== undefined) firsts.set(p.mutantId, first);
+        const steps = this.stepsOf(this.prefetchStepsKnob, p);
+        if (steps !== undefined) stepsBy.set(p.mutantId, steps);
       }
-    const inFirst = (p: PrefetchPlan, r: TestMethodRef): boolean =>
-      firsts.get(p.mutantId)?.has(r.codeunitId) === true;
-    const note = (p: PrefetchPlan, end: V3StepRecord["end"]): void => {
-      const rest = this.serveRefs(p.refs).filter((r) => !inFirst(p, r));
+    /** The step (from 0) that `r` goes in. A codeunit no step names (a one-shot one) counts to the last. */
+    const stepIn = (p: PrefetchPlan, r: TestMethodRef): number => {
+      const steps = stepsBy.get(p.mutantId) ?? [];
+      const at = steps.findIndex((s) => s.has(r.codeunitId));
+      return at < 0 ? steps.length - 1 : at;
+    };
+    const inFirst = (p: PrefetchPlan, r: TestMethodRef): boolean => stepIn(p, r) === 0;
+    /** `sent`: how many steps went out before this end; `rest` is what the later ones hold. */
+    const note = (p: PrefetchPlan, end: V3StepRecord["end"], sent = 1): void => {
+      const rest = this.serveRefs(p.refs).filter((r) => stepIn(p, r) >= sent);
       const record: V3StepRecord = {
         batch: this.stepBatch,
         mutantId: p.mutantId,
@@ -15821,18 +15913,19 @@ export class AlRunnerV3Backend implements ExecutionBackend {
       this.stepRecords.set(p.mutantId, record);
       this.allStepRecords.push(record);
     };
-    const candidates = plans.filter((p) => firsts.has(p.mutantId));
+    const candidates = plans.filter((p) => stepsBy.has(p.mutantId));
     // Not before a prefetch of the batch had an entry that ran: a first step 1 that is refused throughout would read as
     // "the whole batch is refused" and stop the session (R912).
-    const split = this.prefetchStepsKnob === 2 && ranBefore ? candidates : [];
-    const resent = new Set<string>(); // one for both steps: a mutant is sent again at most once a call
+    const split = this.prefetchStepsKnob !== "count" && ranBefore ? candidates : [];
+    const resent = new Set<string>(); // one for all steps: a mutant is sent again at most once a call
+    const closesBefore = lane.countedCloses;
     const asked = await this.sendPrefetchGroups(
       lane,
       split.length === 0
         ? groups
         : this.prefetchGroups(
             plans.map((p) =>
-              firsts.has(p.mutantId) ? { ...p, refs: p.refs.filter((r) => inFirst(p, r)) } : p,
+              stepsBy.has(p.mutantId) ? { ...p, refs: p.refs.filter((r) => inFirst(p, r)) } : p,
             ),
           ),
       resent,
@@ -15847,47 +15940,63 @@ export class AlRunnerV3Backend implements ExecutionBackend {
       for (const p of candidates) {
         const calls = lane.prefetch.prefetched.get(p.mutantId);
         const killed = p.refs.some(
-          (r) => inFirst(p, r) && rowOutcome(calls?.get(r.codeunitId), r) === "fail",
+          (r) =>
+            inFirst(p, r) &&
+            rowOutcome(calls?.get(r.codeunitId), r, this.staleBufferServed) === "fail",
         );
         note(p, killed ? "left-out" : "sent");
       }
-    // After an early stop nothing of this call is scored, so there is no step 2 and nothing to count.
-    if (split.length === 0 || !asked || this.stopHandle?.spent() === true) return;
-    const step2 = split.filter(
-      (p) =>
-        !this.confirmedKill(
-          lane,
-          p.mutantId,
-          p.refs.filter((r) => inFirst(p, r)),
+    // After an early stop nothing of this call is scored, so there is no next step and nothing to count.
+    if (!asked) return;
+    const killedAfter = new Map<string, number>(); // the steps sent when a mutant's kill was confirmed
+    let open = split;
+    for (let step = 1; open.length > 0; step++) {
+      if (this.stopHandle?.spent() === true) return;
+      const next: PrefetchPlan[] = [];
+      for (const p of open) {
+        const before = p.refs.filter((r) => stepIn(p, r) < step);
+        if (this.confirmedKill(lane, p.mutantId, before)) killedAfter.set(p.mutantId, step);
+        else next.push(p);
+      }
+      // Each step is a request that can close the daemon, no mutant is finished in between, and 10 such closes in a row stop
+      // the session (PR-250). So after the first step that closed one, all that is left goes at once: as with two steps, at
+      // most two steps of a call close a daemon.
+      const allLeft = lane.countedCloses > closesBefore;
+      const askedStep = await this.sendPrefetchGroups(
+        lane,
+        this.prefetchGroups(
+          next.map((p) => ({
+            ...p,
+            refs: p.refs.filter((r) => (allLeft ? stepIn(p, r) >= step : stepIn(p, r) === step)),
+          })),
         ),
-    );
-    const askedRest = await this.sendPrefetchGroups(
-      lane,
-      this.prefetchGroups(step2.map((p) => ({ ...p, refs: p.refs.filter((r) => !inFirst(p, r)) }))),
-      resent,
-      unitOf,
-    );
-    // A mutant has room for one pair, and a second one would give a chance kill a second check. So a mutant with a failing
-    // row in step 1, by the raw test that picked the first batch, gets none here: its kill in step 2 is checked live.
-    await this.batchKillPairs(
-      lane,
-      step2.filter((p) => {
-        const calls = lane.prefetch.prefetched.get(p.mutantId);
-        return !p.refs.some((r) => {
-          const call = inFirst(p, r) ? calls?.get(r.codeunitId) : undefined;
-          return call !== undefined && rawFailRow(call, r) !== undefined;
-        });
-      }),
-    );
-    if (!askedRest) return;
-    const sent = new Set(step2);
+        resent,
+        unitOf,
+      );
+      // A mutant has room for one pair, and a second one would give a chance kill a second check. So a mutant with a failing
+      // row in an earlier step, by the raw test that picked the first batch, gets none here: its later kill is checked live.
+      await this.batchKillPairs(
+        lane,
+        next.filter((p) => {
+          const calls = lane.prefetch.prefetched.get(p.mutantId);
+          return !p.refs.some((r) => {
+            const call = stepIn(p, r) < step ? calls?.get(r.codeunitId) : undefined;
+            return call !== undefined && rawFailRow(call, r) !== undefined;
+          });
+        }),
+      );
+      if (!askedStep) return;
+      if (allLeft) break;
+      open = next.filter((p) => (stepsBy.get(p.mutantId)?.length ?? 0) > step + 1);
+    }
     for (const p of split) {
-      note(p, sent.has(p) ? "sent" : "left-out");
-      if (!sent.has(p))
+      const sent = killedAfter.get(p.mutantId);
+      note(p, sent === undefined ? "sent" : "left-out", sent);
+      if (sent !== undefined)
         lane.prefetch.leftOut.set(
           p.mutantId,
           new Map(
-            this.serveRefs(p.refs.filter((r) => !inFirst(p, r))).map((r) => [
+            this.serveRefs(p.refs.filter((r) => stepIn(p, r) >= sent)).map((r) => [
               this.callId(r),
               LEFT_OUT_TRIES,
             ]),
@@ -15907,16 +16016,19 @@ export class AlRunnerV3Backend implements ExecutionBackend {
       const cu = r.codeunitId;
       const pair = lane.prefetch.pairStore.get(`${artifactId}|${this.pairTag(mutantId, cu)}`);
       return (
-        rowOutcome(calls?.get(cu), r) === "fail" &&
-        rowOutcome(pair?.none, r) === "pass" &&
-        rowOutcome(pair?.m, r) === "fail"
+        rowOutcome(calls?.get(cu), r, this.staleBufferServed) === "fail" &&
+        rowOutcome(pair?.none, r, this.staleBufferServed) === "pass" &&
+        rowOutcome(pair?.m, r, this.staleBufferServed) === "fail"
       );
     });
   }
 
-  /** R1453: step 1's codeunits of a plan; `undefined`: it goes whole. */
-  private stepOne(p: PrefetchPlan): ReadonlySet<number> | undefined {
-    return stepOneOf(p.order ?? [], {
+  /** R1453: the codeunits of each step of a plan; `undefined`: it goes whole. */
+  private stepsOf(
+    steps: V3PrefetchSteps,
+    p: PrefetchPlan,
+  ): readonly ReadonlySet<number>[] | undefined {
+    return stepsOf(steps, p.order ?? [], {
       oneShot: (cu) => this.oneShotCodeunits.has(cu),
       perTest: (cu) => this.perTest(cu),
     });
@@ -16063,7 +16175,8 @@ export class AlRunnerV3Backend implements ExecutionBackend {
     for (const [k, pair] of alone) store(k, { ...pair, only: k.ref.method.toLowerCase() });
     // A kill whose test passed alone needs two whole pairs: `sendKillPairOn` sends both when the kill is scored.
     const pairs = kills.filter(
-      (k) => !alone.has(k) && lane.prefetch.unsettledAlone.get(aloneKey(k.mutantId, k.ref)) !== true,
+      (k) =>
+        !alone.has(k) && lane.prefetch.unsettledAlone.get(aloneKey(k.mutantId, k.ref)) !== true,
     );
     // A kill is 4 entries (two groups of echo + codeunit); a pair is never split across chunks.
     // R987: each chunk is cut when it is sent, from the costs measured so far (`groupsThatFit`), over
@@ -16207,19 +16320,34 @@ export class AlRunnerV3Backend implements ExecutionBackend {
           this.request(lane, groups, "liveMs", { calls, first: 0 }, purpose),
         );
       } catch (err) {
-        if (err instanceof AlRunnerServerRequestError) break; // the whole pairs say what is wrong, if it stays
-        throw err;
+        if (!(err instanceof AlRunnerServerRequestError)) {
+          // The session stops: the checks that confirmed are not used (R1488).
+          for (const c of confirmed.values()) this.rowsLedger.sweep([...c.none.rows, ...c.m.rows]);
+          throw err;
+        }
+        if (this.stopHandle?.spent() !== true)
+          this.notify(
+            "al-runner-v3-kill-check-alone-skipped",
+            `[lethal] al-runner-v3-kill-check-alone-skipped: a request that checked ${chunk.length} kill(s) with the killing test alone gave no usable answer (${err.kind}: ${err.message.slice(0, 300)}); whole pairs check these kills and the ones not sent yet (R1453).`,
+          );
+        break;
       }
       const used = new Set<CallRows>();
+      // A test that ran behind a kept refusal in this answer confirms nothing: no row of a test alone can show whether the
+      // refusal left something behind (as `tailCall`'s mates, PR-344 S-3).
+      let behindKept = false;
       for (const k of chunk) {
         const id = this.packId(k.ref);
         const none = out.results.get(`${SELECTOR_RESOURCE_NONE}#${k.mutantId}`)?.get(id);
         const m = out.results.get(`${k.mutantId}#m`)?.get(id);
-        const under = rowOutcome(m, k.ref);
+        const under = rowOutcome(m, k.ref, this.staleBufferServed);
+        const behind = behindKept;
+        behindKept ||= [none, m].some((c) => c?.rows.some(isKeptRefusalRow) === true);
         // No row: a refusal before it cut the request. Not asked again alone: one whole pair decides, as without the switch.
-        if (none !== undefined && m !== undefined && under === "fail") {
-          if (rowOutcome(none, k.ref) === "pass") {
+        if (!behind && none !== undefined && m !== undefined && under === "fail") {
+          if (rowOutcome(none, k.ref, this.staleBufferServed) === "pass") {
             confirmed.set(k, { seq: out.seq, none, m });
+            this.aloneChecks.confirmed += 1;
             used.add(none).add(m);
             continue;
           }
@@ -16230,7 +16358,6 @@ export class AlRunnerV3Backend implements ExecutionBackend {
       for (const byCu of out.results.values())
         for (const c of byCu.values()) if (!used.has(c)) this.rowsLedger.sweep(c.rows); // R1488
     }
-    this.aloneChecks.confirmed += confirmed.size;
     return confirmed;
   }
 
@@ -16284,7 +16411,7 @@ export class AlRunnerV3Backend implements ExecutionBackend {
       if (stored.cu !== id) this.pairRefusals.otherCodeunit += 1;
       else if (killSeq === undefined) this.pairRefusals.notPrefetched += 1;
       else if (stored.seq <= killSeq) this.pairRefusals.notAfterKill += 1;
-      else this.pairRefusals.cutBeforeKiller += 1;
+      else this.pairRefusals.cutBeforeKiller += 1; // R1453: or a check alone of another test
       this.rowsLedger.sweep([...stored.none.rows, ...stored.m.rows]); // R1488: the refused pair's rows are unused
       return undefined;
     }
@@ -16371,6 +16498,9 @@ export class AlRunnerV3Backend implements ExecutionBackend {
         err instanceof AlRunnerV3EntriesRefusedError ||
         err instanceof AlRunnerServerRequestError
       ) {
+        // R1453: the scorer sends a transport failure again as live runs. They are one check, and this kill needs two.
+        if ((first || second) && err instanceof AlRunnerServerRequestError)
+          return this.endUncheckedTwice(lane, mutantId, ref);
         this.countFailedCheck(mutantId, ref);
         // As `liveCall` maps the same throw (a refusal latches).
         const noneVerdict = this.liveFailure(lane, ref, err, monoNow() - started);
@@ -16389,10 +16519,7 @@ export class AlRunnerV3Backend implements ExecutionBackend {
       )
         throw err;
       // R1453: the live runs below are one check, and this kill needs two, so it ends as an error and not as a kill.
-      if (first || second) {
-        lane.pair = { mutantId, ref, noneVerdict: uncheckedTwice(ref), next: "null" };
-        return;
-      }
+      if (first || second) return this.endUncheckedTwice(lane, mutantId, ref);
       this.notify(
         "al-runner-v3-pair-skipped",
         `[lethal] al-runner-v3-pair-skipped: the kill pair for ${mutantId} was not sent (${err instanceof Error ? `${err.name}: ${err.message.slice(0, 300)}` : String(err)}); the confirm and the reproduction run as live requests (R653).`,
@@ -16402,16 +16529,15 @@ export class AlRunnerV3Backend implements ExecutionBackend {
     // Stored only now: request() may itself close the daemon (an R612 cut, a dirty daemon).
     const none = out.results.get(SELECTOR_RESOURCE_NONE)?.get(cu);
     const m = out.results.get(mutantId)?.get(cu);
-    const without = rowOutcome(none, ref);
-    const under = rowOutcome(m, ref);
+    const without = rowOutcome(none, ref, this.staleBufferServed);
+    const under = rowOutcome(m, ref, this.staleBufferServed);
     const confirms = without === "pass" && under === "fail";
     if (second && confirms) this.aloneChecks.twiceConfirmed += 1;
     if ((first || second) && (without === undefined || under === undefined)) {
       // Cut before the killer's row (a time limit too), or no answer: live runs would complete it, of the killer alone perhaps,
       // and this kill needs two whole pairs.
       for (const c of [none, m]) if (c !== undefined) this.rowsLedger.sweep(c.rows); // R1488
-      lane.pair = { mutantId, ref, noneVerdict: uncheckedTwice(ref), next: "null" };
-      return;
+      return this.endUncheckedTwice(lane, mutantId, ref);
     }
     if (first && confirms) {
       this.aloneChecks.twice += 1;
@@ -16429,6 +16555,12 @@ export class AlRunnerV3Backend implements ExecutionBackend {
       ...(fallback !== undefined ? { fallback } : {}),
       next: "null",
     };
+  }
+
+  /** R1453: a kill that needs two whole pairs and did not get them ends as an error, and counts as a check without an answer. */
+  private endUncheckedTwice(lane: Lane, mutantId: string, ref: TestMethodRef): void {
+    this.countFailedCheck(mutantId, ref);
+    lane.pair = { mutantId, ref, noneVerdict: uncheckedTwice(ref), next: "null" };
   }
 
   /**
@@ -16519,7 +16651,7 @@ export class AlRunnerV3Backend implements ExecutionBackend {
     if (step !== undefined) step.retries += 1;
     this.notify(
       "al-runner-v3-left-out-retry",
-      `[lethal] al-runner-v3-left-out-retry: a live request for Codeunit${id} under ${m} gave no usable answer (${why}); its step 2 was left out, so it is sent once more (R1453).`,
+      `[lethal] al-runner-v3-left-out-retry: a live request for Codeunit${id} under ${m} gave no usable answer (${why}); the steps of the prefetch had left it out, so it is sent once more (R1453).`,
     );
     return true;
   }
@@ -17075,7 +17207,7 @@ export class AlRunnerV3Backend implements ExecutionBackend {
       const printPool = printPoolCounts();
       const rowsClause = this.rowsLedger.text(); // R1488
       console.warn(
-        `[lethal] al-runner-v3 serve-entries (R635): daemons ${s.daemons}, cached:false ${s.cachedFalse}, requests warm-up ${s.warmups} / prefetch ${s.prefetchRequests} / live ${s.liveRequests} / coverage ${s.coverageRequests} / echo ${s.echoRequests}, entries sent ${s.entriesSent}${s.discardedEntries > 0 ? ` (not counted: ${s.discardedEntries} in ${s.discardedRequests + s.keptParts} request(s) thrown away and sent again, ${s.keptParts > 0 ? `${s.keptParts} of them from the first refusal on, ` : ""}R1429; the wall ms below include their ${s.discardedMs} ms)` : ""}, echo mismatches ${s.echoMismatches}, kill pairs ${s.pairRequests} (fallbacks M cut ${s.pairFallbacks1}, confirm passed ${s.pairFallbacks1Passed} / NONE cut ${s.pairFallbacks2}, confirm passed ${s.pairFallbacks2Passed}; batched pairs: requests ${s.pairBatchRequests}, stored ${s.pairBatchStored}, served ${s.pairBatchServed}, refused ${s.pairBatchRefused} [another codeunit ${this.pairRefusals.otherCodeunit}, not prefetched ${this.pairRefusals.notPrefetched}, not after the kill ${this.pairRefusals.notAfterKill}, cut before the killer ${this.pairRefusals.cutBeforeKiller}]); mutant entries (PR-20) ${s.l4MutantEntries} of ${s.l4WholeTests} test(s), cut after the last covering test ${s.l4Entries}, tests left out ${s.l4Excluded}, widened ${s.l4Widened}, order broken ${s.l4OrderBroken}; cut before a baseline-refused test (PR-250) ${s.refusedCutEntries}; drift after a kept refusal (PR-56) ${s.keptDrifts}; answers after one with no row to compare, sent again on a fresh daemon (R1604): tests alone ${s.unprovenAlone}, first covering test is the codeunit's first ${s.unprovenFirst}, no usable baseline row ${s.unprovenBaseline}, other ${s.unprovenOther}, of these on a fresh daemon whose own warm-up held a kept refusal ${s.unprovenAgain}; answers after a kept refusal that were cut at a timeout, not compared ${s.keptCuts}; selected-only requests (PR-94) ${s.selectedOnlyRequests}, tests skipped ${s.selectedOnlyTestsSkipped}, refused for a gap ${s.selectedOnlyRefusedGapped}${this.cfg.stopGroups === true ? `; stop-skipped rows (PR-256) ${this.stopCounts.skipped} (not counted as a saving ${this.stopCounts.uncounted}), re-run alone ${this.stopCounts.reruns}, requests without the stop for a baseline-red test ${this.stopCounts.heldForRed}` : ""}${this.ownReading() ? `; lane charge own-reading (R1490): guard checks ${this.guardChecks}, at margin old (M 2.0) ${this.guardChecksOld}, ${this.shedIdleText()}` : ""}; memory waits ${this.memoryWaits} (${Math.round(this.memoryWaitMs)} ms, R948)${this.recycleSpans.n > 0 ? `; recycles ${this.recycleSpans.n}: close ${Math.round(this.recycleSpans.closeMs)} ms, spawn and warm-up ${Math.round(this.recycleSpans.spawnMs)} ms, proofs before the first request ${Math.round(this.recycleSpans.proveMs)} ms (summed; R1490)` : ""}; wall ms warm-up ${s.warmupMs} / prefetch ${s.prefetchMs} / live ${s.liveMs} / windows ${s.windowMs} (coverage ${s.coverageMs}, echo ${s.echoMs}) / bound ${s.boundMs} over ${s.boundChecks} checks (PR-807, whole process: in the print workers ${Math.round(printPool.workerMs)} ms, prints that waited for a worker to start ${printPool.coldPrints}); ${this.echoDropLine()}: group echoes sent ${s.echoesSent}, entry groups sent ${s.groupsSent} in ${s.groupRequests} request(s) (PR-736), resourcesHash mismatches ${s.resourcesHashMismatches}, hashless notRun entries ${s.hashlessNotRun}, cuts proven by hash (PR-865) ${s.cutsProven}, re-sent with echoes (cut ${s.echoFallbacksCut}, batch ${s.echoFallbacksBatch}, kept ${s.echoFallbacksKept}), answers whose entries before a refusal stood ${s.keptParts} (${s.keptPartEntries} entries), echoes kept on an unmeasured path (stop groups ${s.echoKeptStop}, kept refusal ${s.echoKeptKeptRefusal}, sidecar ${s.echoKeptSidecar}, daemon depth ${s.echoKeptDepth}), echoes kept for a refusal seen at baseline (R1429) ${s.echoKeptExpected}, groups that rest on one echo (R1430) (answer cut ${s.echoOnlyCut}, build without hashes ${s.echoOnlyOldBuild}), requests that dropped their echoes by set (plain ${s.echoDropsPlain}, sidecar ${s.echoDropsSidecar}, stop ${s.echoDropsStop}, sidecar+stop ${s.echoDropsSidecarStop}); test-app compile cache (R780) hits ${this.testAppCache.hits} / misses ${this.testAppCache.misses}; ${v3DaemonClosesText(this.daemonCloses())}${this.lanesBuilt ? `; ${this.splitStatsText()}` : ""}${rowsClause === undefined ? "" : `; ${rowsClause}`}.`,
+        `[lethal] al-runner-v3 serve-entries (R635): daemons ${s.daemons}, cached:false ${s.cachedFalse}, requests warm-up ${s.warmups} / prefetch ${s.prefetchRequests} / live ${s.liveRequests} / coverage ${s.coverageRequests} / echo ${s.echoRequests}, entries sent ${s.entriesSent}${s.discardedEntries > 0 ? ` (not counted: ${s.discardedEntries} in ${s.discardedRequests + s.keptParts} request(s) thrown away and sent again, ${s.keptParts > 0 ? `${s.keptParts} of them from the first refusal on, ` : ""}R1429; the wall ms below include their ${s.discardedMs} ms)` : ""}, echo mismatches ${s.echoMismatches}, kill pairs ${s.pairRequests} (fallbacks M cut ${s.pairFallbacks1}, confirm passed ${s.pairFallbacks1Passed} / NONE cut ${s.pairFallbacks2}, confirm passed ${s.pairFallbacks2Passed}; batched pairs: requests ${s.pairBatchRequests}, stored ${s.pairBatchStored}, served ${s.pairBatchServed}, refused ${s.pairBatchRefused} [another codeunit ${this.pairRefusals.otherCodeunit}, not prefetched ${this.pairRefusals.notPrefetched}, not after the kill ${this.pairRefusals.notAfterKill}, cut before the killer ${this.pairRefusals.cutBeforeKiller}]); mutant entries (PR-20) ${s.l4MutantEntries} of ${s.l4WholeTests} test(s), cut after the last covering test ${s.l4Entries}, tests left out ${s.l4Excluded}, widened ${s.l4Widened}, order broken ${s.l4OrderBroken}; cut before a baseline-refused test (PR-250) ${s.refusedCutEntries}; drift after a kept refusal (PR-56) ${s.keptDrifts}; answers after one with no row to compare, sent again on a fresh daemon (R1604): tests alone ${s.unprovenAlone}, first covering test is the codeunit's first ${s.unprovenFirst}, no usable baseline row ${s.unprovenBaseline}, other ${s.unprovenOther}, of these on a fresh daemon whose own warm-up held a kept refusal ${s.unprovenAgain}; answers after a kept refusal that were cut at a timeout, not compared ${s.keptCuts}; daemons closed for an unkept row in an answer that was thrown away (R1609, discardedUnkept) ${s.discardedUnkept}; warm-ups thrown away with an unkept row in them, daemon NOT closed (R1609, warmupsDiscardedUnkept) ${s.warmupsDiscardedUnkept}; selected-only requests (PR-94) ${s.selectedOnlyRequests}, tests skipped ${s.selectedOnlyTestsSkipped}, refused for a gap ${s.selectedOnlyRefusedGapped}${this.cfg.stopGroups === true ? `; stop-skipped rows (PR-256) ${this.stopCounts.skipped} (not counted as a saving ${this.stopCounts.uncounted}), re-run alone ${this.stopCounts.reruns}, requests without the stop for a baseline-red test ${this.stopCounts.heldForRed}` : ""}${this.ownReading() ? `; lane charge own-reading (R1490): guard checks ${this.guardChecks}, at margin old (M 2.0) ${this.guardChecksOld}, ${this.shedIdleText()}` : ""}; memory waits ${this.memoryWaits} (${Math.round(this.memoryWaitMs)} ms, R948)${this.recycleSpans.n > 0 ? `; recycles ${this.recycleSpans.n}: close ${Math.round(this.recycleSpans.closeMs)} ms, spawn and warm-up ${Math.round(this.recycleSpans.spawnMs)} ms, proofs before the first request ${Math.round(this.recycleSpans.proveMs)} ms (summed; R1490)` : ""}; wall ms warm-up ${s.warmupMs} / prefetch ${s.prefetchMs} / live ${s.liveMs} / windows ${s.windowMs} (coverage ${s.coverageMs}, echo ${s.echoMs}) / bound ${s.boundMs} over ${s.boundChecks} checks (PR-807, whole process: in the print workers ${Math.round(printPool.workerMs)} ms, prints that waited for a worker to start ${printPool.coldPrints}); ${this.echoDropLine()}: group echoes sent ${s.echoesSent}, entry groups sent ${s.groupsSent} in ${s.groupRequests} request(s) (PR-736), resourcesHash mismatches ${s.resourcesHashMismatches}, hashless notRun entries ${s.hashlessNotRun}, cuts proven by hash (PR-865) ${s.cutsProven}, re-sent with echoes (cut ${s.echoFallbacksCut}, batch ${s.echoFallbacksBatch}, kept ${s.echoFallbacksKept}), answers whose entries before a refusal stood ${s.keptParts} (${s.keptPartEntries} entries), echoes kept on an unmeasured path (stop groups ${s.echoKeptStop}, kept refusal ${s.echoKeptKeptRefusal}, sidecar ${s.echoKeptSidecar}, daemon depth ${s.echoKeptDepth}), echoes kept for a refusal seen at baseline (R1429) ${s.echoKeptExpected}, groups that rest on one echo (R1430) (answer cut ${s.echoOnlyCut}, build without hashes ${s.echoOnlyOldBuild}), requests that dropped their echoes by set (plain ${s.echoDropsPlain}, sidecar ${s.echoDropsSidecar}, stop ${s.echoDropsStop}, sidecar+stop ${s.echoDropsSidecarStop}); test-app compile cache (R780) hits ${this.testAppCache.hits} / misses ${this.testAppCache.misses}; ${v3DaemonClosesText(this.daemonCloses())}${this.lanesBuilt ? `; ${this.splitStatsText()}` : ""}${rowsClause === undefined ? "" : `; ${rowsClause}`}.`,
       );
       // PR-297: the tail alone-call counts (spec section 4(b)); only with the flag on, so no other output moves.
       if (this.cfg.refusedCutTail !== false)
@@ -17115,11 +17247,13 @@ function refKey(ref: TestMethodRef): string {
 /** R1453: what names a kill checked alone: its mutant and its killing test. */
 const aloneKey = (mutantId: string, ref: TestMethodRef): string => `${mutantId}|${refKey(ref)}`;
 
-/** R1453: the killing test passed alone under the mutant, and the first of the two whole pairs did not answer whole. */
+/** R1453: how the message of a kill begins that needed two whole pairs and did not get them. */
+export const KILL_CHECK_INCOMPLETE = "kill-check-incomplete: ";
+/** R1453: the killing test passed alone under the mutant, and one of the two whole pairs was not sent or did not answer whole. */
 const uncheckedTwice = (ref: TestMethodRef): TestVerdict =>
   refusalVerdict(
     ref,
-    `kill-check-incomplete: ${ref.codeunitName}.${ref.method} passed alone under this mutant, and its codeunit did not run twice without and under it, so the kill is not confirmed (R1453)`,
+    `${KILL_CHECK_INCOMPLETE}${ref.codeunitName}.${ref.method} passed alone under this mutant, and its codeunit did not run twice without and under it, so the kill is not confirmed (R1453)`,
     0,
   );
 

@@ -72,6 +72,7 @@ import {
   CARRY_SKIP_ENV,
   CARRY_WALK_ENV,
   KILL_CHECK_ALONE_ENV,
+  KILL_CHECK_INCOMPLETE,
   REACH_PRUNE_ENV,
   UNIT_ORDER_ENV,
   V3_SINGLEINSTANCE_NOTE,
@@ -84,6 +85,7 @@ import {
   type VerdictSwitchState,
   verdictSwitchTags,
 } from "./al-runner-v3-switches";
+import type { V3PrefetchSteps } from "./al-runner-v3-two-steps";
 import {
   type AppJsonPathChange,
   caseChangeText,
@@ -9123,7 +9125,14 @@ async function scoreBatch(scope: BatchScope, input: ScoreBatchInput): Promise<Sc
   // PR-303: the PRUNED plan map feeds everything that plans or runs; `perMutantTests` (the FULL map)
   // feeds everything that reports. Flag off: the same object, so nothing moves.
   let plannedTests: ReadonlyMap<string, readonly TestMethodRef[]> = perMutantTests;
-  if (scope.reachPrune === true) {
+  const pruneRefusal = scope.reachPrune === true ? backend.reachPruneRefusal?.() : undefined;
+  if (pruneRefusal !== undefined) {
+    emit({
+      type: "warning",
+      code: "reach-prune-off",
+      message: `[lethal] reach-prune-off: batch ${batchIdx}:${REACH_PRUNE_ENV}=on left no test out: ${pruneRefusal}`,
+    });
+  } else if (scope.reachPrune === true) {
     const pruned = new Map(perMutantTests);
     const isolates = backend.isolatesTests === true;
     let entriesLeftOut = 0;
@@ -20620,7 +20629,11 @@ async function runMutantsOnBackend(args: RunMutantsArgs): Promise<void> {
               runnerDisagreementTest = qualifiedTestName(ref);
             }
             failureNote = `unstable test ${ref.method}: ${
-              aloneKill ? ALONE_UNSTABLE_NOTE : "fails at baseline confirmation"
+              aloneKill
+                ? ALONE_UNSTABLE_NOTE
+                : confirm.failureMessage?.startsWith(KILL_CHECK_INCOMPLETE) === true
+                  ? confirm.failureMessage
+                  : "fails at baseline confirmation"
             }${refusal !== undefined ? ` — ${refusal}` : ""}${
               disagreement !== undefined ? ` — ${disagreement}` : ""
             }`;
@@ -21518,8 +21531,8 @@ async function runMutantsParallel(
       knownHangs?: () => KnownHangs | undefined;
       /** PR-592: the split look-ahead in windows (`LETHAL_V3_LOOKAHEAD`; Infinity: no bound); absent: 1. */
       lookAheadWindows?: () => number;
-      /** R1453: the two-step send (`LETHAL_V3_PREFETCH_STEPS`), or undefined = off. Only a packed prefetch uses it. */
-      prefetchSteps?: () => 2 | "count" | undefined;
+      /** R1453: the send in steps (`LETHAL_V3_PREFETCH_STEPS`), or undefined = off. Only a packed prefetch uses it. */
+      prefetchSteps?: () => V3PrefetchSteps | undefined;
       /** PR-644: TEST-ONLY window cap a lane, in test methods (`LETHAL_V3_TEST_WINDOW_METHODS`); undefined: production. */
       testWindowMethods?: () => number | undefined;
       /** PR-241: the entries a unit's plans would send. */

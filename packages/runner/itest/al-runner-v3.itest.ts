@@ -109,6 +109,7 @@ import {
 } from "../src/al-runner-v3-seed";
 import { SLEEP_NOTE_TAG } from "../src/al-runner-v3-sleep";
 import { AlcCompileError, ArtifactCompiler, defaultArtifactIo } from "../src/artifact";
+import type { V3RequestTimed } from "../src/backend";
 import { type RunCliConfig, buildBackend, v3RecheckOf, v3ShapedRecheckOf } from "../src/cli";
 import type { EventSubscriber } from "../src/events";
 import { formatFailure } from "../src/format-failure";
@@ -300,6 +301,17 @@ import {
   judgeCtUnjudged,
 } from "./v3-changed-tests-leg";
 import {
+  KP_FILES,
+  KP_IDS,
+  type KpRow,
+  type KpSeen,
+  type KpSession,
+  V3_KP_LEG,
+  judgeKp,
+  judgeKpRows,
+  kpLostSubject,
+} from "./v3-kept-part-leg";
+import {
   KA_FILES,
   KA_IDS,
   type KA_SESSIONS,
@@ -326,6 +338,7 @@ import {
   TS_FILES,
   TS_IDS,
   TS_PACK_ENTRIES,
+  type TS_SESSIONS,
   type TsSession,
   V3_TS_LEG,
   judgeTwoStepsLeg,
@@ -2991,9 +3004,79 @@ async function legBT(scratch: string): Promise<void> {
   );
 }
 
+/** Leg KP: an answer's first entries stand after a kept refusal, against the same session with its echoes (`v3-kept-part-leg.ts`). */
+async function legKP(scratch: string): Promise<void> {
+  const started = Date.now();
+  for (const [path, text] of Object.entries(KP_FILES)) {
+    await mkdir(dirname(join(scratch, path)), { recursive: true });
+    await writeFile(join(scratch, path), text);
+  }
+  const projectDir = join(scratch, "target");
+  const testDir = join(scratch, "tests");
+  const packagesDir = await microsoftDeps(scratch);
+  const run = async (name: KpSession): Promise<KpSeen> => {
+    const dir = join(scratch, name);
+    await mkdir(dir, { recursive: true });
+    const drop = name === "KP-drop";
+    const b = new AlRunnerV3Backend(
+      backendCfg({
+        instrumentedDir: join(dir, "backend"),
+        testDir,
+        packagesDir,
+        bcVersion: SANDBOX_BC,
+        selectorObjectId: KP_IDS.selectorId,
+        sourceProjectDir: projectDir,
+        transport: "serve-entries",
+        daemonBaseline: true, // as the CLI does with this transport
+        ...(drop ? { echoDrop: "auto" as const } : {}),
+      }),
+    );
+    if (drop) {
+      b.seams.echoDropRecord = true;
+      b.seams.noEmbeddedHelper = true; // as leg ED: the app makes no .NET call
+    }
+    const requests: V3RequestTimed[] = [];
+    const report = await session(
+      dir,
+      b,
+      { projectDir, testDir, selectorIds: KP_IDS, workers: 1 },
+      (e) => {
+        if (e.type === "serve-request-timed") requests.push(e);
+      },
+    );
+    const db = new Database(join(dir, "lethal.sqlite"), { readonly: true });
+    try {
+      const rows = db
+        .query(
+          "SELECT mutant_code AS mutant, codeunit_id AS codeunit, method, outcome, failure_message AS message FROM test_results",
+        )
+        .all() as KpRow[];
+      return { report, rows, requests, stats: b.entriesStats() };
+    } finally {
+      db.close();
+    }
+  };
+  const check = (fails: readonly string[]): void => {
+    for (const f of fails) console.log(`    - ${f}`);
+    const [first] = fails;
+    if (first !== undefined) throw new LegFailure(first);
+  };
+  const echo = await run("KP-echo");
+  const lost = kpLostSubject(echo);
+  // As `lostSubject` (R1577): the build did nothing wrong, so a person decides.
+  if (lost !== undefined) throw new V3LegHeld([lost]);
+  check(judgeKp("KP-echo", echo));
+  const drop = await run("KP-drop");
+  check([...judgeKp("KP-drop", drop), ...judgeKpRows(echo.rows, drop.rows)]);
+  console.log(
+    `  KP: ${drop.stats.keptPartEntries} entries stood in ${drop.stats.keptParts} answer, ${drop.rows.length} stored rows equal in both sessions, as pre-committed; ${((Date.now() - started) / 1000).toFixed(1)} s`,
+  );
+}
+
 /**
- * PR-906, leg TS (R1453): the two-step send on a real al-runner, unset and `2` on the same build (`v3-two-steps-leg.ts`). Two
- * workers, because only packed requests go in two steps. No figure depends on whether lane 1 starts in time.
+ * PR-906, leg TS (R1453): the send in steps on a real al-runner, unset, `2` and `doubling` on the same build
+ * (`v3-two-steps-leg.ts`). Two workers, because only packed requests go in steps. No figure depends on whether lane 1 starts
+ * in time.
  */
 async function legTS(scratch: string): Promise<void> {
   for (const [path, text] of Object.entries(TS_FILES)) {
@@ -3004,7 +3087,7 @@ async function legTS(scratch: string): Promise<void> {
   const testDir = join(scratch, "tests");
   const packagesDir = await microsoftDeps(scratch);
   const run = async (
-    name: "TS-off" | "TS-2",
+    name: (typeof TS_SESSIONS)[number],
     more: Pick<AlRunnerV3Config, "prefetchSteps">,
   ): Promise<TsSession & { readonly r: SessionReport }> => {
     const dir = join(scratch, name);
@@ -3035,16 +3118,18 @@ async function legTS(scratch: string): Promise<void> {
   };
   const off = await run("TS-off", {});
   const on = await run("TS-2", { prefetchSteps: 2 });
-  const fails = judgeTwoStepsLeg({ "TS-off": off, "TS-2": on });
+  const doubling = await run("TS-doubling", { prefetchSteps: "doubling" });
+  const fails = judgeTwoStepsLeg({ "TS-off": off, "TS-2": on, "TS-doubling": doubling });
   for (const f of fails) console.log(`    - ${f}`);
   const [first] = fails;
   if (first !== undefined) throw new LegFailure(first);
   const oracle = join(scratch, "ts-off.report.json");
   await writeFile(oracle, `${JSON.stringify(off.r, null, 2)}\n`);
   await assertPerMutant(on.r, oracle, "TS-2 vs TS-off");
+  await assertPerMutant(doubling.r, oracle, "TS-doubling vs TS-off");
   const ends = [...on.records.values()].map((s) => s.end);
   console.log(
-    `  TS: ${on.mutants.length} mutants, both sessions equal; step 2 left out for ${ends.filter((e) => e === "left-out").length} and sent for ${ends.filter((e) => e === "sent").length}, as pre-committed`,
+    `  TS: ${on.mutants.length} mutants, the three sessions equal; with 2 and with doubling the later steps were left out for ${ends.filter((e) => e === "left-out").length} and sent for ${ends.filter((e) => e === "sent").length}, as pre-committed`,
   );
 }
 
@@ -4453,6 +4538,8 @@ async function main(): Promise<void> {
           await legCT(scratch); // likewise
         } else if (leg === V3_BT_LEG) {
           await legBT(scratch); // R1591: likewise
+        } else if (leg === V3_KP_LEG) {
+          await legKP(scratch); // R1429: likewise
         } else if (leg === "MOE") {
           // R918: the serve legs, compared with the ONE-SHOT legs' frozen baselines and never
           // recording (`compareOnlyEnv`): serve must equal one-shot per mutant.

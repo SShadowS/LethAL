@@ -33,7 +33,7 @@ a field-wise read silently returned a fraction of a row and looked complete (R11
 
 The `order` field sets the place inside each section. Priority lives in coord.
 
-**37 of 1570 records have work left (`tracked: PR-NNN` names the coord task).**
+**38 of 1575 records have work left (`tracked: PR-NNN` names the coord task).**
 
 ---
 
@@ -527,6 +527,8 @@ The `order` field sets the place inside each section. Priority lives in coord.
 - **R1601** · al-runner will name the assumptions behind `flagged`: LethAL reads none of them yet, and no unknown id can hide a flag · [R1601.md](docs/roadmap/R1601.md) · tracked: PR-1048
 - **R1603** · al-runner: GoToKey in a modal page handler on a long descending list is refused, although BC follows one rule at every size measured (60 to 200 rows) · [R1603.md](docs/roadmap/R1603.md) · closed 2027-01-01 — a stated limit of al-runner (#9500): a refusal, never a wrong answer; BC's rule is…
 - **R1608** · al-runner v3: a wider end recheck, for mutants that end as error because their tests are refused behind an earlier test, would most likely bring no kill; nothing is built · [R1608.md](docs/roadmap/R1608.md) · closed 2027-01-01 — nothing is built: the recheck already finds the kills, rule (e) holds them back for one…
+- **R1610** · The guide did not say that a product's own application area can be off on the BC server, which makes its TestPage tests red there because of the setup · [R1610.md](docs/roadmap/R1610.md) · done (9ad26e1b6)
+- **R1607** · al-runner v3 with `LETHAL_V3_REACH_PRUNE=on`: where LethAL's Sleep rule still applies, a mutant that reads `error` with the switch off reads `survived` with it on · [R1607.md](docs/roadmap/R1607.md) · tracked: PR-1069
 
 ## Product gaps a real project hits
 
@@ -1615,8 +1617,11 @@ The `order` field sets the place inside each section. Priority lives in coord.
 - **R1599** · al-runner added words to a cascade refusal that LethAL kept, so the daemon closed again; and a second sentence that a real project now meets was never kept · [R1599.md](docs/roadmap/R1599.md) · done (5c42e1d73)
 - **R1600** · al-runner refuses a later read of a number sequence after a page operation, or after a step inside a report saved as Pdf; BC keeps every draw there · [R1600.md](docs/roadmap/R1600.md) · closed 2027-01-01 — a limit of al-runner, measured on BC and written up for upstream #10628; nothing to build…
 - **R1602** · the update's family sweep said nothing about a cell that al-runner refused before and now answers wrongly · [R1602.md](docs/roadmap/R1602.md) · done (c64764385)
-- **R1604** · al-runner v3: the check after a kept refusal could be used up by an answer that held no row to compare · [R1604.md](docs/roadmap/R1604.md) · tracked: PR-1058
+- **R1604** · al-runner v3: the check after a kept refusal could be used up by an answer that held no row to compare · [R1604.md](docs/roadmap/R1604.md) · done (e8572d24d)
 - **R1605** · al-runner v3: running only the single tests that reach a mutant saves no more than leaving out whole test codeunits once it is made safe, and it loses kills when it is not · [R1605.md](docs/roadmap/R1605.md) · closed 2027-01-01 — priced and not built: with its safety rules it gains no more than whole codeunits…
+- **R1609** · al-runner v3: a thrown-away answer with an unkept refusal did not close its daemon · [R1609.md](docs/roadmap/R1609.md) · done (fa578d001)
+- **R1611** · al-runner v3: the close reason `kept-refusal-drift` has two meanings in the events, and only one of them is drift · [R1611.md](docs/roadmap/R1611.md) · tracked: PR-1067
+- **R1612** · al-runner v3: on an empty page opened with a one-value filter, Rec stays blank where BC fills it, so a kill or a survivor in such page code can be wrong · [R1612.md](docs/roadmap/R1612.md) · closed 2027-01-01 — a limit of al-runner, known upstream…
 - **R1606** · al-runner v3: each cross-check sample of the baseline compiles the app again; behind a switch only one does, and the others get a second run · [R1606.md](docs/roadmap/R1606.md) · tracked: PR-1054
 
 ---

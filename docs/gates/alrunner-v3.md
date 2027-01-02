@@ -724,25 +724,31 @@ Each has 7 mutants and one test, and no test takes the branch above 10.
   The two that are left take 23.2 s and the whole leg 63 s (abe2b5f13, PASS, 2026-12-31, edge-aebcadde0): 1 fresh probe and 2 reads.
 - **Red check** (2026-12-29, the rule taken out by hand; the leg failed by name): the recheck without the carried rows (R1505): `SR-resume` read 4 `survived (carried)`, 0 targets.
 
-### Leg TS: the two-step send (PR-906, R1453)
+### Leg TS: the send in steps (PR-906, R1453)
 
 Pre-committed here and in `itest/v3-two-steps-leg.ts` before its first run; the design is `docs/superpowers/specs/2026-12-16-pr906-two-step-send.md`. It is a default itest
 leg, after SR, and in `V3_GATE_LEGS` since R1577. It has no baseline file: its table pins every row.
 
 - **What it proves:** with `LETHAL_V3_PREFETCH_STEPS=2` a mutant's first two test codeunits go first, and the rest is sent only if they gave no confirmed kill. The result must
   equal today's. A verdict alone proves nothing here, because a wrongly left-out codeunit is asked for live. So the leg also pins what was left out, sent and asked for live.
+  With `doubling` the steps hold 1, 1 and 2 codeunits, by the same rules.
 - **No fixture:** the leg WRITES an invented app (`TS_FILES`, ids 76300-76399) into its scratch folder, as SR does. Four test codeunits, A to D, cover each procedure that can go in two steps.
-  The walk takes the test that covers the fewest procedures first, then goes by name. So `C4_CThenA`, `D3_KilledByD` and `D4_FormatLength` also call all six procedures, and step 1 is A and B.
+  The walk takes the test that covers the fewest procedures first, then goes by name. So `B3_KilledByB`, `C4_CThenA`, `D3_KilledByD` and `D4_FormatLength` also call all seven procedures, and step 1 is A and B.
   The exception is `EndIt`: A, C, D and a fifth codeunit, E, cover it, and step 1 is D and E. B does not cover it, because a carry walk runs whole codeunits, and B's refused test would fail the walk.
-- **Two sessions** on the same build, serve-entries, two workers, packs of at most 8 entries: `TS-off` (the switch unset) and `TS-2`. Only packed requests go in two steps, and one worker does not pack.
+- **Three sessions** on the same build, serve-entries, two workers, packs of at most 8 entries: `TS-off` (the switch unset), `TS-2` and `TS-doubling`. Only packed requests go in two steps, and one worker does not pack.
   No figure depends on whether the second lane starts in time: the first two procedures have one covering codeunit and are never split, so a prefetch has always come back before the first mutant that can be.
-- **The 31 mutants, 23 killed and 8 survived, equal in both sessions.** 18 can go in two steps: step 2 is left out for 4 and sent for 14, and 2 codeunits run live.
+- **The 33 mutants, 25 killed and 8 survived, equal in the three sessions.** 20 can go in steps, with either value: the later steps are left out for 6 and sent for 14, and 2 codeunits run live.
+- **What tells the two values apart** is the number of later codeunits in a mutant's step record. With `2` it is 2 for all 20. With `doubling` it is 3, or 2 for `KilledByB`, whose kill comes with the second step.
+- **Pre-commitment of 2027-01-01 for the finer steps, written before any run of the changed leg** (R1453): the session `TS-doubling`, the procedure `KilledByB` and the test `B3_KilledByB` are new. So the table goes from 31 mutants
+  (23 killed, 4 left out) to 33 (25 killed, 6 left out). Every older row keeps its verdict, its killing test and its record. `TS-doubling` has TS-2's warning set and TS-2's count of flagged tests, 1. The new test is not
+  flagged. No other leg moves.
 - **On a real project (the A/B of 2026-12-17, not part of this gate):** no verdict differed between the switch at `2` and at `count`. On 2,073 mutants 29.4 % fewer test entries were sent, and on 395 mutants that only lose, nothing was left out. The figures are in the spec's section 7a.
 
-| Procedure | Mutants | Result | Step 2 under `2` |
+| Procedure | Mutants | Result | The later steps, with `2` and with `doubling` |
 |---|---|---|---|
 | `FillOne`, `FillTwo` | 8 | killed by `A3_Fillers` | never split |
 | `KilledByA` | 2 | killed by `A4_KilledByA` | left out, 0 live |
+| `KilledByB` | 2 | killed by `B3_KilledByB`, which comes with the second step of `doubling` | left out, 0 live |
 | `KilledByD` | 2 | killed by `D3_KilledByD` | sent |
 | `KilledByNone` | 2 | survived | sent |
 | `FormatLength`, empty body and `exit(0)` | 2 | survived (the value is 0 anyway) | sent |
@@ -756,8 +762,8 @@ leg, after SR, and in `V3_GATE_LEGS` since R1577. It has no baseline file: its t
 | `IsSet`, the negated return | 1 | killed by `C3_ModeIsOff` | never split |
 
 - **The leg fails by name** (`judgeTwoStepsLeg`) on a missing or extra mutant, on any verdict or killing test, and on any step record that differs: whole, sent, left out, live, sent again, failed
-  kill checks. `TS-off` must have no record at all. Then `TS-2` is compared with `TS-off` per mutant, texts included.
-- **Warning set** (predicted, then observed), the same for both: `[al-runner-v3-baseline-refused-cut, al-runner-v3-lanes-started, al-runner-v3-refused-cut-tail, alone-confirm]`.
+  kill checks, later codeunits. `TS-off` must have no record at all. Then `TS-2` and `TS-doubling` are each compared with `TS-off` per mutant, texts included.
+- **Warning set** (predicted, then observed for `TS-off` and `TS-2`), the same for all three: `[al-runner-v3-baseline-refused-cut, al-runner-v3-lanes-started, al-runner-v3-refused-cut-tail, alone-confirm]`.
 - **Amendment of 2026-12-17, before any mutant of the leg was scored:** `al-runner-v3-test-data-off` is out of the warning sets of `TS-off` and `TS-2`. The first run (cd631d6f8, edge-c45721d7d) stopped `TS-off`
   after its baseline and scored no mutant. The app's manifests named a `platform`, taken over from leg SR. With it al-runner says that test data is off, because the gate never downloads demo data, and LethAL then
   stops if any baseline test did not pass (R904). `B4_RefusedFormat` (`B4_Refused` since R1522) is refused on purpose. Run directly in al-runner, the same app gives the note with `platform` and not without it, and the same result for each of
@@ -843,6 +849,20 @@ The table and the counts were pre-committed in `itest/v3-stopped-alone-leg.ts` b
 - **An al-runner from before 2026-12-02 fails this leg by name:** it still runs left-out tests, so LethAL leaves none out there. There is no exception for it.
 - **Not in the leg:** two workers, another time limit at the resume, and a test that needs what the left-out one left behind. They have unit tests.
 - **Also not in the leg, and it looks as if it were:** a trigger whose table a passing test touches without hitting the mutated statement (R1433). Here only `B` touches the table, so the leg passes even without that rule (checked 2027-01-01). Its unit test in `orchestrator.test.ts` holds it.
+
+### Leg KP: an answer's first entries stand after a kept refusal (R1429)
+
+**Pre-committed 2027-01-01, before the first run** (`docs/superpowers/specs/2027-01-01-r1429-leg-kp.md`). The table and the figures are in `itest/v3-kept-part-leg.ts`. A default itest leg, after BT, and in `V3_GATE_LEGS` from its first day. No baseline file: its table pins every row.
+
+- **What it proves:** in a prefetch answer without echoes, the entries before the first refusal that LethAL keeps its daemon after have the same verdicts as with echoes, and only the rest is sent again. No other leg takes that path: `keptParts` is 0 in each of them.
+- **No fixture:** the leg WRITES an invented app (`KP_FILES`, ids 76700-76799) into its scratch folder. Four procedures; a changed condition in the third reaches `FindSet` on the Company table, which al-runner refuses.
+- **`KP-echo`, then `KP-drop`:** the same session with echoes in every request, and with the echoes dropped by leg ED's two test hooks. Each has 31 mutants (19 killed, 8 survived, 3 no-coverage, 1 error) and 93 stored test rows, and the rows are equal one for one.
+- **In `KP-drop`:** one answer of 40 entries has the refusal at entry 14 (the first is 0). So 14 entries stand (`keptParts` 1, `keptPartEntries` 14) and 26 go again, with their echoes. No event lists the ids of the entries that stood; the place of the refusal and the table show them.
+- **The check after the refusal (R1604):** each answer that follows a kept refusal holds a row to compare with the baseline, so none is sent again on a fresh daemon: `armedRequests` 1 in `KP-echo` and 2 in `KP-drop`, every `unproven...` counter 0, `daemons` 2. The leg does not show a restart; unit tests do. No answer is thrown away with a refusal that closes the daemon (R1609): `discardedUnkept` and `warmupsDiscardedUnkept` are 0 in both.
+- **When al-runner serves that `FindSet`,** the leg reads `held` with "the leg has no subject" (R1522, R1577), and `KP-drop` does not run. Give `ReadNothing` another statement whose refusal is in `V3_SERVE_SAFE_REFUSALS`, and pre-commit its text. It reads so only when that one mutant is killed by its own test and everything else is as pinned; a refusal with another text fails the leg.
+- **Warning sets:** `al-runner-v3-test-data-off` in both. The app names a `platform`, because Company is a system table; no test needs demo data.
+- **Not in the leg:** two workers, a passed .NET helper, and stop groups.
+- **First run, 2027-01-01:** it passed on edge-fae476988 with every figure as pre-committed, in 23 s. It was also shown to fail on that build with the split switched off, with a wrong verdict in an entry that stood, and with the refused entry counted as standing, and to read `held` when the app's statement is one that al-runner serves.
 
 ## `--workers N` (R766 step b)
 
@@ -1257,6 +1277,12 @@ Leg T is judged against the committed alpha.2 baseline with the pinned keys over
   duplicate key, 4 TestPage, and R975's 6 Data Main `OnValidate` rows that read `no-coverage` by line attribution).
 
 ## History
+- 2027-01-01 (R1609: a refusal in an answer that is thrown away closes its process): **PASS, all 32 legs, at a9ddb6ba3 on edge-fae476988,** as pre-committed: both new counts in the `serve-entries` line are 0 in all
+  45 sessions, because no session throws an answer away. So this gate shows that nothing else moved; it does NOT show the new close on a real al-runner. The whole log equals that of the next entry, apart from
+  times, memory, random values, a core number and the job's queue lines. Log: `/coord/handoff/PR-1060/gate-v3-a9ddb6ba3.log`.
+- 2027-01-01 (R1604: an answer after a kept refusal that holds nothing to compare is not read): **PASS, all 32 legs, at 0cc202f3e on edge-fae476988,** as pre-committed: the new counts in the `serve-entries` line are 0 in
+  all 45 sessions, because no session has a request after a kept refusal. So this gate shows that nothing else moved; it does NOT show the new restart on a real al-runner. The whole log equals that of the full gate
+  before it on the same build, apart from times, memory, random seeds, folder names and headers. Log: `/coord/handoff/PR-1058/gate-v3-0cc202f3e.log`.
 - 2027-01-01 (R1590: the report says when .NET calls ran with the nearest known .NET version): **PASS, all 31 legs, at 6867dd6f7, twice,** as pre-committed (the next entry).
   - On edge-aebcadde0: no session has the field `nearestDotnet`. All 45 reports equal those of the gate for R1588 (below) per mutant, and the warning sets are the old ones.
   - On edge 4b95b2943, run by path and not as `current`: all 45 reports have the field, none with an unknown list. The seven pinned counts are as written down, `dotnet-refusal-parses` reads `matches`, and

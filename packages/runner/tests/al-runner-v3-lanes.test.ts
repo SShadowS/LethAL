@@ -7,6 +7,7 @@ import { realpath, stat, writeFile } from "node:fs/promises";
 import { join, resolve } from "node:path";
 import { AlRunnerV3Backend, AlRunnerV3UnprovenBatchError } from "../src/al-runner-v3-backend";
 import { hashAlTree } from "../src/baseline-snapshot";
+import { splitBackend } from "../src/parallel-queue";
 import {
   A,
   B,
@@ -411,6 +412,20 @@ describe("the parallel gate: refusals and the memory hold", () => {
     expect(b.parallelRefusal()).toBe(
       "al-runner-v3-workers-refused: parallel v3 needs a build whose pin retires the §6 Sleep rule (R766, R768)",
     );
+  });
+
+  // Red: answer `undefined` always; the forward dropped from `splitBackend`.
+  test("R1607: the reach prune is refused while the §6 Sleep rule applies, on both transports and through the lanes' wrapper", () => {
+    for (const transport of ["one-shot", "serve-entries"] as const) {
+      const b = mk(transport);
+      expect(b.reachPruneRefusal()).toContain("the §6 Sleep rule applies");
+      expect(splitBackend(b, b).reachPruneRefusal?.()).toBe(b.reachPruneRefusal());
+      expect(b.reachPruneDetail()).toContain("leaves no test out");
+      b.seams.sleepRuleRetired = true;
+      expect(b.reachPruneDetail()).toContain("cannot reach a mutant's site left out by");
+      expect(b.reachPruneRefusal()).toBeUndefined();
+      expect(splitBackend(b, b).reachPruneRefusal?.()).toBeUndefined();
+    }
   });
 
   test("serve-entries on a retired build is allowed", () => {

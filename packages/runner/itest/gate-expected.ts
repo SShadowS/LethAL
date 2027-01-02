@@ -22,9 +22,9 @@ export const BCDEV_FIGURES = {
 } as const;
 
 /**
- * R1590: the flagged tests that passed at baseline, for seven sessions of the al-runner-v3 gate. Counted 2026-12-31 in the test rows of the
+ * R1590: the flagged tests that passed at baseline, for eight sessions of the al-runner-v3 gate. Counted 2026-12-31 in the test rows of the
  * gate reports of edge 4b95b2943, which LethAL wrote before it had `nearestDotnet`. No fixture test calls .NET, so al-runner
- * flags these for other reasons.
+ * flags these for other reasons. `TS-doubling` (R1453) came later; its count is TS-2's, whose app and build it shares.
  */
 export const NEAREST_DOTNET_FLAGGED: Readonly<Record<string, number>> = {
   RC: 3,
@@ -33,6 +33,7 @@ export const NEAREST_DOTNET_FLAGGED: Readonly<Record<string, number>> = {
   "TC-alone": 0,
   "TS-off": 1,
   "TS-2": 1,
+  "TS-doubling": 1,
   "xd-d": 1,
 };
 
@@ -540,7 +541,7 @@ export const GATE_WARNINGS: Readonly<Record<string, readonly string[]>> = {
   // test) and the lanes notice. The switch adds no warning event. Predicted, then observed on 2026-12-17, after an
   // amendment before any mutant was scored: SR's demo-data notice is out (docs/gates/alrunner-v3.md, leg TS).
   ...Object.fromEntries(
-    ["TS-off", "TS-2"].map((s) => [
+    ["TS-off", "TS-2", "TS-doubling"].map((s) => [
       `al-runner-v3/${s}`,
       [
         "al-runner-v3-baseline-refused-cut",
@@ -567,6 +568,10 @@ export const GATE_WARNINGS: Readonly<Record<string, readonly string[]>> = {
   // observed on 2027-01-01.
   "al-runner-v3/BT-full": ["baseline-timeout-left-out"],
   "al-runner-v3/BT-resume": ["baseline-timeout-left-out", ...RESUME_REUSED],
+  // R1429, leg KP: its app names a platform, as leg SR's, so al-runner says its test data is off; no test needs any.
+  // Predicted, then observed on 2027-01-01.
+  "al-runner-v3/KP-echo": ["al-runner-v3-test-data-off"],
+  "al-runner-v3/KP-drop": ["al-runner-v3-test-data-off"],
   // R866: leg ISO's own session runs under --isolate-tests, which says so.
   "al-runner-v3/ISO": ["al-runner-v3-isolate-tests"],
   "al-runner-v3/S1E": [],

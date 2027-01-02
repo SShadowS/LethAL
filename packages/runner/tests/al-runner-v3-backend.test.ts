@@ -1277,6 +1277,24 @@ describe("PR-117: status() reads baseline batching from the build's own .gated",
     );
   });
 
+  // R1201. Red: drop the `staleBufferServedFor` line in status() (the last row), or make it `!== "diverged"` (rows 1 and 2).
+  test("R1201: only a gate record that reads stale-buffer-served as matches lifts the stale-record guard", async () => {
+    for (const [facts, lifted] of [
+      [undefined, false],
+      [{}, false],
+      [{ "stale-buffer-served": "diverged" }, false],
+      [{ "stale-buffer-served": "unmeasurable" }, false],
+      [{ "stale-buffer-served": "matches" }, true],
+    ] as const) {
+      const b = await batching(facts);
+      expect([facts, (b as unknown as { staleBufferServed: boolean }).staleBufferServed]).toEqual([
+        facts,
+        lifted,
+      ]);
+    }
+    expect(pinsNs.staleBufferServedFor(undefined)).toBe(false);
+  });
+
   test("PR-256 (rule 7): stopGroups on a build whose gate record lacks stop-groups is refused by name; with it, allowed; off, nothing moves", async () => {
     const eight = Object.fromEntries(V3_CAPABILITY_FACTS.map((n) => [n, "matches"]));
     await batching(eight, { stopGroups: true }, false);
@@ -3152,13 +3170,30 @@ describe("§4 selection, the cache and T5 / T21 / T28 / T29", () => {
   test("PR-396: staleBufferGuard touches only a FAIL holding the text", () => {
     const r = { codeunitId: 1, codeunitName: "T", method: "A" };
     const stale = { ref: r, outcome: "fail" as const, durationMs: 1, failureMessage: STALE };
-    expect(staleBufferGuard(stale).outcome).toBe("error");
+    expect(staleBufferGuard(stale, false).outcome).toBe("error");
     for (const v of [
       { ...stale, outcome: "pass" as const },
       { ...stale, outcome: "error" as const },
       { ...stale, failureMessage: "Assert.AreEqual failed" },
     ])
-      expect(staleBufferGuard(v)).toBe(v);
+      expect(staleBufferGuard(v, false)).toBe(v);
+    // R1201: lifted, the row is left whole, a flag of al-runner included.
+    const flagged = { ...stale, flagged: true as const };
+    expect(staleBufferGuard(flagged, true)).toBe(flagged);
+  });
+
+  // R1201. Red: pass `false` for `this.staleBufferServed` in `runRow`.
+  test("R1201: on a build whose gate saw the repro pass, the same text under a mutant is a kill like any other", async () => {
+    const l = await layout();
+    const staleA = () => [{ method: "A", status: "fail" as const, message: STALE }];
+    const b = backendOf(l, fakeV3(staleA).spawn, fakeAlc().io);
+    (b as unknown as { staleBufferServed: boolean }).staleBufferServed = true;
+    await b.deploy(l.batch);
+    await b.activate("M0001");
+    const mut = await b.run(ref("A"), { coverage: "none", timeoutMs: 1000 });
+    expect(mut.outcome).toBe("fail");
+    expect(mut.failureMessage ?? "").toContain(V3_STALE_BUFFER_TEXT);
+    expect(mut.failureMessage ?? "").not.toContain(V3_STALE_BUFFER_NOTE);
   });
 
   test("R590: v3's hidden-notes line refuses too (a skipped line may be among the hidden)", async () => {

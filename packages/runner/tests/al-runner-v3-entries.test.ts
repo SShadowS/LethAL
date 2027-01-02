@@ -6621,6 +6621,32 @@ describe("R1004: the warm-up leaves out the tests the baseline refused by name",
     );
     expect(r.serve.daemons).toHaveLength(1); // re-sent on the daemon it proves
     expect(r.serve.closes).toEqual([]);
+    expect(r.b.entriesStats().warmupsDiscardedUnkept).toBe(0);
+  });
+
+  // The flagged warm-up misses A, and B is refused in it. Unflagged, both pass. The daemon stays: a stated limit.
+  // Red: no count in `sendWarmup`.
+  test("R1609: a warm-up thrown away with an unkept refusal in it is counted", async () => {
+    const SUITE_ABC = [ref("A"), ref("B"), ref("C")];
+    const not = (method: string, message: string) => ({
+      method,
+      status: "error" as const,
+      notRun: true,
+      message,
+    });
+    const rows: RowsFn = (m, cu, d, n, seen, ex) => {
+      if (cu !== CU) return allPass(m, cu, d, n, seen, ex);
+      const flagged = (ex ?? []).some((x) => x.toLowerCase() === `codeunit${CU}.c`) && n === 0;
+      const pass = (method: string) => ({ method, status: "pass" as const });
+      return flagged
+        ? [not("B", "NotRun: out-of-scope: InStream method on an unassigned Variant")]
+        : [pass("A"), pass("B"), not("C", REFUSAL)];
+    };
+    const r = asSource(await rig({ suite: SUITE_ABC, serve: { rows } }), "explicit");
+    await baseline(r.b, SUITE_ABC);
+    await r.b.prefetchMutants(plans(["M0001"], [ref("A")]));
+    expect(r.b.entriesStats().warmupsDiscardedUnkept).toBe(1);
+    expect(r.serve.daemons).toHaveLength(1);
   });
 
   // PR-741 (review: never empty against empty): with the refused test FIRST, the tail cut would leave nothing of the
@@ -13124,6 +13150,83 @@ describe("PR-94: runSelectedOnly on prefix-cut requests", () => {
       await r.b.prefetchMutants(plans(["M0001"], [ref("A"), ref("B"), ref("C")]));
       expect(r.b.entriesStats().unprovenFirst).toBe(1);
       expect(r.serve.daemons.length).toBe(2);
+    });
+  });
+
+  // Red: no `closeIfUnkept` before the scan gap's re-send (one daemon: the re-send is read from the one that held the refusal).
+  test("R1609: a discarded answer that held an unkept refusal closes its daemon", async () => {
+    await withABCD(async () => {
+      const suite = ABCD_NAMES.map((m) => ref(m));
+      const message = "NotRun: out-of-scope: InStream method on an unassigned Variant";
+      const all = rowsIn(ABCD_NAMES);
+      let sends = 0;
+      const r = await rig({
+        suite,
+        serve: {
+          // only the first answer under M0001 holds the refusal
+          rows: (m, cu, d, n) => {
+            const first = m === "M0001" && cu === CU && sends++ === 0;
+            return all(m, cu, d, n).map((x) =>
+              first && x.method === "A"
+                ? { ...x, status: "error" as const, notRun: true, message }
+                : x,
+            );
+          },
+          answer: (req, _n, lines) => dropBUnderFlag(req, lines),
+        },
+      });
+      const closes: [string, true | undefined][] = [];
+      r.b.setDaemonCloseSink((c) => {
+        if (c.phase === "prefetch") closes.push([c.reason, c.resent]);
+      });
+      await baseline(r.b, suite);
+      await r.b.prefetchMutants(plans(["M0001"], [ref("A"), ref("B"), ref("C")]));
+      expect(closes).toEqual([["refusal", true]]);
+      expect(r.b.entriesStats().discardedUnkept).toBe(1);
+      expect(r.serve.daemons.length).toBe(2);
+    });
+  });
+
+  // A is refused each time: in the answer that is thrown away for the gap, and in the re-send.
+  // Red: count a `resent` close toward the mutant's cap too (2, and the 9th run is capped), or count no refusal at all.
+  test("R1609: on a live request the refusal counts once toward the mutant's cap, which still trips after the ninth", async () => {
+    await withABCD(async () => {
+      const suite = ABCD_NAMES.map((m) => ref(m));
+      const message = "NotRun: out-of-scope: InStream method on an unassigned Variant";
+      const r = await rig({
+        suite,
+        serve: {
+          rows: rowsIn(ABCD_NAMES, (m, x) =>
+            m === "M0001" && x.method === "A"
+              ? { ...x, status: "error" as const, notRun: true, message }
+              : x,
+          ),
+          answer: (req, _n, lines) => dropBUnderFlag(req, lines),
+        },
+      });
+      const closes: [string, true | undefined][] = [];
+      r.b.setDaemonCloseSink((c) => {
+        if (c.phase === "live") closes.push([c.reason, c.resent]);
+      });
+      await baseline(r.b, suite);
+      r.b.prepareBatch(plans(["M0001"], [ref("A"), ref("B"), ref("C")]));
+      await r.b.activate("M0001");
+      expect((await r.b.run(ref("A"), OPTS)).outcome).toBe("error");
+      expect(closes).toEqual([
+        ["refusal", true],
+        ["refusal", undefined],
+      ]);
+      const churn = (r.b as unknown as { mutantChurn: Map<string, { refusals: number }> })
+        .mutantChurn;
+      expect(churn.get("M0001")?.refusals).toBe(1);
+      const capped = async () => {
+        await r.b.activate("M0001");
+        const v = await r.b.run(ref("A"), OPTS);
+        return (v.failureMessage ?? "").includes("al-runner-v3-mutant-churn-cap:");
+      };
+      for (let i = 2; i <= 9; i++) expect([i, await capped()]).toEqual([i, false]);
+      expect(churn.get("M0001")?.refusals).toBe(9);
+      expect(await capped()).toBe(true);
     });
   });
 
