@@ -83,6 +83,11 @@ const good = (name: KpSession): KpSeen => ({
     keptCuts: 0,
     discardedUnkept: 0,
     warmupsDiscardedUnkept: 0,
+    behindAnswers: 1,
+    behindUnproven: 0,
+    behindCompared: 52,
+    behindOther: 25,
+    behindDiffer: 0,
     entriesSent: name === "KP-echo" ? 164 : 149,
     armedRequests: name === "KP-echo" ? 1 : 2,
     daemons: 2,
@@ -108,7 +113,15 @@ const served = (): KpSeen => {
       failureNote: undefined,
     }),
     rows: stored(94),
-    stats: { ...s.stats, entriesSent: 168, armedRequests: 0 }, // no refusal, so nothing to check after one
+    // no refusal, so nothing to check after one, and no row behind one
+    stats: {
+      ...s.stats,
+      entriesSent: 168,
+      armedRequests: 0,
+      behindAnswers: 0,
+      behindCompared: 0,
+      behindOther: 0,
+    },
   };
 };
 
@@ -183,6 +196,19 @@ describe("R1429: leg KP", () => {
         expect(judgeKp(name, { ...s, stats: { ...s.stats, [k]: 1 } })).toEqual([
           `${name}: ${k} 1, pre-committed 0`,
         ]);
+    }
+  });
+
+  // Red: take the counter out of the leg's pinned figures.
+  test("R1072: a row behind the refusal that differs fails, and so does a count that compared nothing", () => {
+    for (const name of KP_SESSIONS) {
+      const s = good(name);
+      expect(judgeKp(name, { ...s, stats: { ...s.stats, behindDiffer: 1 } })).toEqual([
+        `${name}: behindDiffer 1, pre-committed 0`,
+      ]);
+      expect(judgeKp(name, { ...s, stats: { ...s.stats, behindCompared: 0 } })).toEqual([
+        `${name}: behindCompared 0, pre-committed 52`,
+      ]);
     }
   });
 

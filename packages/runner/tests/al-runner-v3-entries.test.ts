@@ -14451,6 +14451,85 @@ describe("PR-56: drift after a kept refusal", () => {
       [0, 0, 0, 1],
     ]);
   });
+
+  // R1072: the checks above compare the NEXT request. These count the rows behind the refusal in its own answer.
+  describe("R1072: the rows behind a kept refusal in the same answer are counted, and only counted", () => {
+    const BC = [ref("B"), ref("C")];
+    /** One request with every mutant; then the five counters and the end line's words. */
+    const counted = async (over: Over, mutants: readonly string[], covering = BC) => {
+      const { r, events } = await driftRig(over);
+      const before = r.serve.requests.length;
+      await r.b.prefetchMutants(plans(mutants, covering));
+      const s = driftStats(r);
+      const warn = spyOn(console, "warn").mockImplementation(() => {});
+      let line: string | undefined;
+      try {
+        await r.b.close();
+        line = warn.mock.calls.map((c) => String(c[0])).find((l) => l.includes("(R1072): "));
+      } finally {
+        warn.mockRestore();
+      }
+      // no extra request (the warm-up and the mutants'), no closed daemon, no drift event
+      expect([r.serve.requests.length - before, r.serve.daemons.length]).toEqual([2, 1]);
+      expect(events).toEqual([]);
+      return {
+        n: [s.behindAnswers, s.behindUnproven, s.behindCompared, s.behindOther, s.behindDiffer],
+        says: /\(R1072\): (.*?); answers after one/.exec(line ?? "")?.[1],
+      };
+    };
+    const refusedAt = (m: string, x: FakeRow, at: string) =>
+      m === "M0001" && x.method === at ? refused(x) : x;
+
+    // Red: count no difference; name them all.
+    test("rows that differ: each is counted, the first three are named, and nothing is thrown away", async () => {
+      const { n, says } = await counted(
+        (m, x) => (m > "M0001" && m < "N" && x.method === "A" ? failed(x) : refusedAt(m, x, "B")),
+        ["M0001", "M0002", "M0003", "M0004", "M0005"],
+      );
+      // M0001's C and the others' B and C cannot be compared; the others' A can
+      expect(n).toEqual([1, 0, 4, 9, 4]);
+      const named = `Codeunit${CU}.A: [a=fail], baseline [a=pass]`;
+      expect(says).toBe(
+        `1 answer(s), 4 of 4 compared row(s) differ (the first: ${named} | ${named} | ${named}), 9 row(s) cannot be compared, 0 answer(s) had none to compare`,
+      );
+    });
+
+    // Red: count the rows before the refusal too (M0001's A).
+    test("equal rows: 0 of the compared ones", async () => {
+      const { n, says } = await counted((m, x) => refusedAt(m, x, "B"), ["M0001", "M0002"]);
+      expect(n).toEqual([1, 0, 1, 3, 0]);
+      expect(says).toBe(
+        "1 answer(s), 0 of 1 compared row(s) differ, 3 row(s) cannot be compared, 0 answer(s) had none to compare",
+      );
+    });
+
+    // Red: print "0 of 0".
+    test("no comparable row: the line says that it says nothing", async () => {
+      const { n, says } = await counted(
+        (m, x) => refusedAt(m, x, "A"),
+        ["M0001", "M0002"],
+        SUITE_ABC,
+      );
+      expect(n).toEqual([1, 1, 0, 5, 0]);
+      expect(says).toBe("1 answer(s), NO row could be compared, so this says nothing");
+    });
+
+    // Red: count an answer that ends with its refusal.
+    test("no row behind the refusal: no such answer", async () => {
+      const { n, says } = await counted((m, x) => refusedAt(m, x, "C"), ["M0001"]);
+      expect(n).toEqual([0, 0, 0, 0, 0]);
+      expect(says).toBe("no such answer");
+    });
+
+    test("a test red at baseline that passes under the mutant cannot be compared", async () => {
+      const { n } = await counted(
+        (m, x) => (x.method === "A" && m !== "M0002" ? failed(x) : refusedAt(m, x, "C")),
+        ["M0001", "M0002"],
+        [ref("C")],
+      );
+      expect(n).toEqual([1, 0, 1, 2, 0]); // M0002's B; its A and C not
+    });
+  });
 });
 
 // PR-100: where a run's time went. Spec docs/superpowers/specs/2026-11-17-pr100-timing-visibility.md §1, §2.
