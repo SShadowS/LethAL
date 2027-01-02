@@ -526,8 +526,9 @@ export const CAVEAT_INTERPRETATIONS: Record<Caveat, Interpretation> = {
       "The baseline was not green: some tests failed or errored before any mutant ran, or were " +
       "refused before sending because they have a reachable call that may open a TestPage (see " +
       "tests-testpage-refused). Consequence (R55): baseline-red dropped those tests from the " +
-      "green set, so mutants covered only by them read `no-coverage`, not `survived`. Resolve " +
-      "this before reading survivors.",
+      "green set, so a mutant that only they cover is not judged: it reads `error`, or " +
+      "`no-coverage` when al-runner refused them or nothing shows what they reach. Resolve this " +
+      "before reading survivors.",
     entailedNegative:
       "Does not mean the score is merely lower than it should be — it means some mutants could " +
       "not be scored at all.",
@@ -547,7 +548,7 @@ export const CAVEAT_INTERPRETATIONS: Record<Caveat, Interpretation> = {
   },
   "operator-narrowed": {
     meaning:
-      "The run was scoped by `--operator` or `--exclude-operator`. `mutationScore` covers the named operators ONLY, and " +
+      "The run was scoped by `--operator`, `--exclude-operator` or `--profile slim`. `mutationScore` covers the operators in `operators` ONLY, and " +
       "an operator-scoped score describes how the suite handles that kind of change, not the " +
       "project.",
     entailedNegative:
@@ -572,12 +573,13 @@ export const CAVEAT_INTERPRETATIONS: Record<Caveat, Interpretation> = {
   },
   "tests-narrowed": {
     meaning:
-      "The `--tests-only` narrowing (whole test files) or `--exclude-test` (single test methods, " +
-      "named in `excludedTests` with reason `exclude-test`) selects which TESTS run, and it CAN " +
-      "change a verdict — a mutant whose killing test was left out is reported `survived` or " +
-      "`no-coverage`.",
+      "Some tests were left out: by `--tests-only` (whole test files), by `--exclude-test` (single " +
+      "methods, in `excludedTests` with reason `exclude-test`), or by LethAL itself with no flag " +
+      "given: a BC run leaves out the tests that write the Company table (reason `company-write`; " +
+      "`--keep-company-tests` runs them). That CAN change a verdict: a mutant whose killing test was " +
+      "left out is reported `survived` or `no-coverage`.",
     entailedNegative:
-      "These two flags (`--tests-only` and `--exclude-test`) are the narrowings that can manufacture a survivor; unlike `narrowed` (`--only`), " +
+      "Leaving out tests can manufacture a survivor; unlike `narrowed` (`--only`), " +
       "which selects which mutants run and cannot change a verdict.",
     basis: "R45",
   },
@@ -670,8 +672,8 @@ export const CAVEAT_INTERPRETATIONS: Record<Caveat, Interpretation> = {
       "This run's backend runs its tests in a different session kind than the one `ciSessionKind` says your CI uses (a client " +
       "session, GuiAllowed true, or a headless one, GuiAllowed false), and `sessionKindSensitiveTests` lists tests that can " +
       "give a different result in the other kind: a test that binds HandlerFunctions, one the TestPage scan refuses " +
-      "(al-runner-v3 only), or one the scan could not read (al-runner-v3 only). bcdev runs headless; al-runner-v3 runs a " +
-      "client unless alRunnerV3.noClient is true.",
+      "(al-runner-v3 only), or one the scan could not read (al-runner-v3 only). bcdev runs headless; bcdev-client runs a client; " +
+      "al-runner-v3 runs a client unless alRunnerV3.noClient is true.",
     entailedNegative:
       "Does NOT change a verdict, a count or `mutationScore`, and does not say a listed test differs: it says it can. A test " +
       "that differs in a way the scan cannot see (an unhandled Confirm in app code) is not listed, so absence does not clear a run.",
@@ -722,7 +724,7 @@ export const CAVEAT_INTERPRETATIONS: Record<Caveat, Interpretation> = {
     meaning:
       "This run was assembled with `--resume`. The verdicts carried are real measurements " +
       "taken over the same source (identity-matched) and the same scope (fingerprint-matched) " +
-      "— a composite of two sessions. Every batch was republished; a batch whose instrumented " +
+      "— a composite of two sessions. Every batch with something left to run was deployed again; a batch whose instrumented " +
       "source and test app hash the same as a prior run's may have had that run's BASELINE " +
       "reused rather than re-run, and the run's `resume-baseline-reused` warnings name which " +
       "(R192). A carried survivor was run, where it was scored, against every test that covers " +
@@ -745,7 +747,7 @@ export const CAVEAT_INTERPRETATIONS: Record<Caveat, Interpretation> = {
     entailedNegative:
       "A listed mutant's verdict is not comparable with another run's until the test is graded the same " +
       "way in both: a calendar-dependent test that passed yesterday and fails today moves every mutant " +
-      "only it covers to `no-coverage`, and that move is the environment's, not the code's. Re-run the " +
+      "only it covers to `error` or `no-coverage`, and that move is the environment's, not the code's. Re-run the " +
       "listed mutants in one session, or read them with this caveat. A test in `coverageUnknown` has " +
       "mutants this list cannot name.",
     basis: "R1298",
@@ -771,7 +773,8 @@ export const CAVEAT_INTERPRETATIONS: Record<Caveat, Interpretation> = {
       "says 'LethAL could not tell'. Measured downstream at 223 of 2058 mutants across 17 " +
       "reports before this caveat existed, where it was reported as the suite's own gap. It is " +
       "also not a wrong verdict: excluding them from the score is still honest, because we do " +
-      'not know. Re-run with coverageMode "none" to score them properly.',
+      'not know. Re-run with coverage off to score them (bcdev: "coverageMode": "none"; ' +
+      'al-runner-v3: "alRunnerV3": {"coverage": "none"}).',
     basis: "R175",
   },
   "platform-artifact-kills": {
@@ -953,8 +956,8 @@ export const CAVEAT_INTERPRETATIONS: Record<Caveat, Interpretation> = {
     meaning:
       "Some or all of the al-runner-v3 session ran one-shot, not on the serve-entries default, for a " +
       "reason that held before any process started. Either (a) the WHOLE session ran one-shot, because " +
-      "of a --resume, a build with no serve-entries path, a test method name whose shape serve-entries " +
-      'is not proven for together with one of those or with --isolate-tests / isolation "method": ' +
+      "of a build with no serve-entries path, or a test method name whose shape serve-entries " +
+      'is not proven for together with --isolate-tests or isolation "method": ' +
       "every verdict it measured was measured on one-shot, which is slower per mutant; or (b) ONLY the " +
       "test codeunits the warning names (each holds a method name serve-entries is not proven for) ran " +
       "one-shot inside the serve session, and every other codeunit ran on serve. A verdict a --resume " +
@@ -1007,12 +1010,14 @@ export const CAVEAT_INTERPRETATIONS: Record<Caveat, Interpretation> = {
   },
   "time-budget-reached": {
     meaning:
-      "The run was stopped by --time-budget before it had scored every mutant. The mutants it did not " +
+      "The run was stopped before it had scored every mutant: by --time-budget, or by what " +
+      "`timeBudget` names (`stoppedBySignal`, `stoppedByMemory`, `stoppedByDaemonChurn`, " +
+      "`stoppedByTierSlowdown`). The mutants it did not " +
       "reach are LEFT OUT of this report: they are not survivors, not no-coverage, not errors, and they " +
       "are not in the score. `timeBudget.unscheduledCount` counts those of the batch it stopped in; " +
       "`timeBudget.batchesNotStarted` counts the batches after it, which never started and whose " +
       "mutants are not counted. The run is not finished, so `--resume` continues it, carrying " +
-      "the verdicts already scored and running only the rest. Except when `timeBudget.afterMainPass` is set " +
+      "the verdicts already scored and running only the rest (a `--changed-tests` run cannot be resumed: run it again). Except when `timeBudget.afterMainPass` is set " +
       "(PR-277): a signal (or guard) came after the main pass had scored every mutant, so nothing was left out. " +
       "Then, with `recheckUnfinished`, a recheck was cut short or not started and `--resume` repeats it (R1587); " +
       "without it the run is finished and there is nothing to resume. When `timeBudget.stoppedByTierSlowdown` is set (PR-466, " +
@@ -4160,7 +4165,7 @@ export const MARK_KEYS_STALE_INTERPRETATION: Interpretation = {
  */
 export const COVERAGE_NOT_MEASURED_INTERPRETATION: Interpretation = {
   meaning:
-    'Coverage not measured. The run was configured with coverageMode "none", so this mutant ran ' +
+    'Coverage not measured. This report\'s `coverageMode` is "none", so this mutant ran ' +
     "against every green test and nothing recorded which of them executed the mutated code.",
   entailedNegative:
     "Neither covered nor uncovered: no coverage was collected to say which. Not evidence that a " +
@@ -6295,7 +6300,8 @@ export function renderConsole(r: SessionReport, reportPath?: string): string {
         "not NAME, and LethAL declined to guess whether that member was theirs — so nothing here is " +
         "a statement about your test suite, and they must not be read as one. They are excluded " +
         "from the score because the honest verdict is 'we do not know', which is unchanged. To " +
-        'score them, re-run with coverageMode "none": it runs every mutant against every green ' +
+        'score them, re-run with coverage off (bcdev: "coverageMode": "none"; al-runner-v3: ' +
+        '"alRunnerV3": {"coverage": "none"}): it runs every mutant against every green ' +
         "test and uses no attribution at all (R175).",
     );
   }

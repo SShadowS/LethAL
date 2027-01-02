@@ -301,7 +301,7 @@
           },
           "executionProven": {
             "type": "boolean",
-            "description": "True ONLY for `exact`, a member-level coverage match: a test is measured to have executed the mutated procedure. False means some test touched the object and nothing proves the mutated code ran."
+            "description": "True for `exact` (a test is measured to have executed the mutated procedure) and for `line` (the changed statement's own line). False means coverage does not prove it: read `reach`, where `reached-unnoticed` says that the statement did run."
           },
           "coveringTests": { "type": "array", "items": { "type": "string" } },
           "coveredByStart": {

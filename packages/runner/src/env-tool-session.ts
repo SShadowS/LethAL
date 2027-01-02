@@ -557,8 +557,8 @@ async function warnStaleEnvRecords(stateDir: string, currentRunId: string): Prom
       ? rec.deleteArgv.join(" ")
       : "(no delete command recorded)";
     console.warn(
-      `[lethal] stale env-tool crash-recovery record for run ${recRunId}: environment ${envId} ` +
-        `may still exist and be billing. Delete it with: ${deleteCmd}`,
+      `[lethal] env-tool crash-recovery record of another run, ${recRunId}: environment ${envId} ` +
+        `may still exist and be billing. If that run is not going on any more, delete it with: ${deleteCmd}`,
     );
   }
 }

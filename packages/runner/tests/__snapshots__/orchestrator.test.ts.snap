@@ -2223,7 +2223,7 @@ exports[`C02-04 characterization 3: grouped, chunked 1`] = `
     {
       "event": {
         "code": "kill-ledger-on",
-        "message": "--kill-ledger is on: a procedure's earlier killers run first, so the order of a mutant's tests depends on earlier kills. That can put a test ahead of another test of its own codeunit whose leftover state it needs to fail, and the mutant is then reported as survived (R1412). Verdicts may differ from the default in either direction. History, --resume and snapshots are not shared with a default run.",
+        "message": "--kill-ledger is on: a procedure's earlier killers run first, so the order of a mutant's tests depends on earlier kills. That can put a test ahead of another test of its own codeunit whose leftover state it needs to fail, and the mutant is then reported as survived (R1412). Verdicts may differ from the default in either direction. --resume and stored baselines are not shared with a default run.",
         "seq": 9,
         "type": "warning",
       },
