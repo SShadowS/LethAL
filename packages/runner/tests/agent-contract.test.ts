@@ -45,7 +45,14 @@ import {
 } from "../src/equivalence-marks";
 import { STREAM_SCHEMA_VERSION } from "../src/events";
 import type { RunEvent, RunEventInput } from "../src/events";
-import { ARTIFACT_ID_ABSENCES, EXPLAIN_SCHEMA_VERSION, explain } from "../src/explain";
+import {
+  ARTIFACT_ID_ABSENCES,
+  EXPLAIN_ATTRIBUTION_INTERPRETATIONS,
+  EXPLAIN_SCHEMA_VERSION,
+  type ExplainAttribution,
+  explain,
+} from "../src/explain";
+import { suggestionKindOf } from "../src/explain-suggest";
 import { MIN_CONTROL_VERSION } from "../src/harness";
 import {
   BASELINE_TIMEOUT_DEFAULT,
@@ -69,6 +76,7 @@ import {
   SOURCE_VERDICTS,
   TEST_APP_REFUSALS,
   UNMUTATED_OUTCOMES,
+  VERIFY_EXCLUSION_REASONS,
   VERIFY_EXIT,
   VERIFY_REFUSALS,
   VERIFY_SCHEMA_VERSION,
@@ -1448,6 +1456,7 @@ describe("C02-07: the hardening loop, run from the documents", () => {
     expect(valuesOf("newTests[].state")).toEqual(new Set(NEW_TEST_STATES));
     expect(valuesOf("newTests[].runs[].outcome")).toEqual(new Set(UNMUTATED_OUTCOMES));
     expect(valuesOf("results[].killedBy")).toEqual(new Set(KILLED_BY));
+    expect(valuesOf("excludedTests[].reason")).toEqual(new Set(VERIFY_EXCLUSION_REASONS));
     // R-425: the reach filter's recorded state.
     expect(valuesOf("reachFilter.state")).toEqual(new Set(REACH_FILTER_STATES));
     expect(valuesOf("reachFilter.reason")).toEqual(new Set(REACH_FILTER_OFF_REASONS));
@@ -1461,6 +1470,23 @@ describe("C02-07: the hardening loop, run from the documents", () => {
     expect(ownText(read(REFERENCE), "Reading a verify result (checked)")).toContain(
       "`killedBy` never changes the exit code.",
     );
+  });
+
+  test("the --suggest table gives each kind the attributions the code gives it", () => {
+    const all = Object.keys(EXPLAIN_ATTRIBUTION_INTERPRETATIONS) as ExplainAttribution[];
+    const body = section(read(REFERENCE), "`lethal explain report.json`: what it MEANS (checked)");
+    const rows = tableRows(body);
+    for (const reach of ["covered-but-unreached", "unreached-and-uncovered"] as const) {
+      const row = rows.find(([r]) => r === reach);
+      const kinds = all.filter((a) => {
+        try {
+          return row?.[2]?.startsWith(`${suggestionKindOf(reach, a)}:`) === true;
+        } catch {
+          return false; // the code refuses this pair
+        }
+      });
+      expect(row?.[1]?.split(", ").sort(), reach).toEqual(kinds.sort());
+    }
   });
 
   test("the refusal table is VERIFY_REFUSALS", () => {

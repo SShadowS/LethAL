@@ -782,7 +782,7 @@ placeholder), when no other code ran just before it. A lost answer looks the sam
 `explainSchemaVersion: 39`. The top level carries `contract`, `score`, `survivors`, `notMeasured`,
 `survivorSelection` and `markIdentityScheme`. Each `survivors` row carries `executionProven`,
 `reach` and `markKey`. The top level can also carry `markKeysStale`. Each `survivors` row can
-also carry `mark`. Explain writes it for a report that records its numbering facts.
+also carry `mark`. Explain writes it when the report records its numbering facts and the survivor's `memberHash`.
 
 A report whose schema version is anything other than 2 or 3, or that holds a value this build
 cannot interpret, is REFUSED rather than explained with the unrecognised value dropped.
@@ -790,9 +790,8 @@ cannot interpret, is REFUSED rather than explained with the unrecognised value d
 When the report says coverage was off (its coverage mode is "none"), no coverage was collected, so
 a survivor has `attribution: "not-measured"`: coverage not measured, neither covered nor uncovered.
 Its `executionProven` is false, and its `reach` is decided only by the mutant's own measured reach.
-A survivor with no attribution under any other mode is refused. A report written before the
-coverage mode was recorded is refused too, and the refusal says so: re-run with this LethAL to
-explain it.
+A report with a survivor that has no attribution under any other mode is refused. If that report was written before the
+coverage mode was recorded, the refusal says so: re-run with this LethAL to explain it.
 
 `--top <n>` caps the survivor list:
 
@@ -816,8 +815,8 @@ carries `gapId`, `batchIndex`, `members`, `survived`, `killed`, `noCoverage` and
 lists the block's survivors only; the four counts cover every recorded mutant of the block. Each
 `gaps` row can also carry `unobservedBlock`, `artifactId` and `artifactIdAbsent`.
 `unobservedBlock` says whether every RECORDED mutant of the block survived. It speaks about the
-mutants the run recorded, not ones it never generated, and it is absent on a run narrowed with
-`--operator`, `--lines` or `--changed-since`, which can drop mutants inside a block, and on a
+mutants the run recorded, not ones it never generated, and it is absent where mutants of the block can
+have been dropped: on a run narrowed with `--operator`, for a block that `--lines` or `--changed-since` covers only in part, and on a
 quarantined run, which stops scheduling mutants mid-run. It is also absent for every gap in a file
 the source report lists as hang-refused among its excluded sites (R447): there a loop's own step, or
 a site in an open report data item's code or at a bounded item's only bound (R487, R501), was
@@ -858,11 +857,11 @@ Each `gaps` row can also carry `source`. Given `--project`, it holds `startLine`
 member in `members` order, each `{ mutantCode, startLine, startColumn, endLine, endColumn }`. Lines and
 columns start at 1; a column counts UTF-16 code units (a tab is one), and the end is exclusive, so a
 site can span lines. Explain first hashes `<dir>` the way the run hashed its source (every .al
-file the target build compiles plus app.json without its version field, with the config's preprocessor symbols)
+file the target build compiles plus app.json without its version field, with the preprocessor symbols the report recorded)
 and compares that with the report's sourceSha256. Any difference refuses by name (a
 ProjectSourceRefusedError, reason source-mismatch) with nothing on stdout: a CRLF/LF checkout
-difference, a changed app.json id or dependency, a changed preprocessor symbol or an edit to a test project
-nested inside the target all count. A report from before R274 has no sourceSha256 and refuses with
+difference, a changed id, dependency or preprocessor symbol in app.json, or an edit to a test project
+nested inside the target all count. A symbol changed in LethAL's config file since the run is not noticed. A report from before R274 has no sourceSha256 and refuses with
 reason no-source-hash. The output then holds TARGET SOURCE: do not publish it for a third party's
 code.
 
@@ -880,7 +879,7 @@ The kinds:
 | reach | attribution | kind |
 |---|---|---|
 | reached-unnoticed | any | check-the-result: the statement ran under a covering test and every covering test still passed |
-| covered-but-unreached | exact | cover-the-branch: a test enters the procedure, but the statement did not run in this mutant's runs (or it is unreachable) |
+| covered-but-unreached | exact, line | cover-the-branch: a test enters the procedure, but the statement did not run in this mutant's runs (or it is unreachable) |
 | unreached-and-uncovered | object, all-green | cover-the-statement: it did not run in this mutant's runs, and entry to its procedure was not measured |
 | not-decided | any | undecided: the report cannot tell |
 
@@ -896,18 +895,17 @@ Each `survivors` row can also carry `gapId`, the gap it belongs to.
 
 #### Explain notes (guidance)
 
-`explain` reads that file and nothing else: no server, no database, no config. It prints JSON on
-stdout. On stderr it prints each survivor's mark key under that survivor, for a human; the JSON has
+`explain` reads that file, and what you name with `--project` and `--events`: no server, no database, no config. It prints JSON on
+stdout. On stderr it prints each shown survivor's mark key under that survivor, for a human; the JSON has
 the same keys.
 
 Its own `contract` block states the split: **structure is contractual, prose is not.** Field names,
 nesting and value domains are stable under `explainSchemaVersion`. Do not parse `meaning` text;
 every machine-usable fact is already a field.
 
-The field that decides what a survivor is worth is `executionProven`. It is `true` only for an
-exact, member-level coverage match, meaning a test is measured to have executed the mutated
-procedure. `false` means some test touched the object and no test is measured to have run the
-mutated code, so the survivor may be no finding at all. `reach` adds what the coverage signal and
+The field that decides what a survivor is worth is `executionProven`. It is `true` only for a
+coverage match on the mutated procedure (`exact`) or on the mutant's own line (`line`), meaning a test is measured to have
+executed it. `false` means no test is measured to have run the mutated procedure, so the survivor may be no finding at all. `reach` adds what the coverage signal and
 the mutant run's own guard attestation say together: `covered-but-unreached` is a test that enters
 the procedure and never reaches the statement. Where the report measured the mutant's own statement
 (`reachGrain: "statement"`), `reach` is decided by that instead: `reached-unnoticed` means the
@@ -940,7 +938,7 @@ The `serve-rows-accounting` event, once per backend session, says where those ro
 were not read); the read counts are reads, not what the store wrote. It comes AFTER `session-finished`
 (a reader that stops there misses it), and a session that answered no rows has none. It is not a
 complete count of every row al-runner answers: the rows of R937's one-shot echo proxy (about one per
-one-shot mutant call) are not counted.
+mutant with a one-shot call) are not counted.
 
 #### Stream notes (guidance)
 
@@ -953,9 +951,12 @@ make the next resume refuse (R1435).
 **Every verdict line is PROVISIONAL until `session-finished` appears.** A `batch-invalidated` event
 can supersede a verdict already written to the file: a lease loss, or a deploy that turns out
 unsound, sends its batch round again. Acting on a `survived` line that a later event retracts means
-acting on a fact the run itself no longer stands behind. The same holds for `mutant-rechecked` (PR-144, on by default;
-`alRunnerV3.recheckWithheldKills`): it replaces the verdict of an earlier `mutant-scored` `error` row (a withheld kill)
-with `killed`, so a consumer that ignores it reads `error` where the report says `killed`.
+acting on a fact the run itself no longer stands behind. Four more events can change an earlier verdict:
+- `mutant-rechecked` (on by default, `alRunnerV3.recheckWithheldKills`): with a `recovery` field an `error` row (a withheld
+  kill) becomes `killed`; without that field the row stays `error`.
+- `mutant-shaped-rechecked`: a `survived` row becomes `killed`.
+- `degraded-window`: every row whose `mutant-scored` has a `seq` above its `afterSeq` becomes `error`.
+- `prune-audit-mismatch`: every row that is still `survived` after tests were pruned for it becomes `error`.
 
 Unknown event types are ignored by design, so a future event type does not break a consumer.
 
@@ -971,8 +972,11 @@ feels them. Then use `lethal run`, or raise `--max-new-tests`. They are an edit 
 
 - an event subscriber, or an install or upgrade codeunit;
 - an extension object, an enum, an interface, a control add-in, a permission set or a `dotnet` type;
-- a codeunit whose header is split by `#if`;
-- any file of the test app that is not `.al`, such as a report layout or a resource file, or app.json's `resourceFolders`.
+- any `.al` file, as long as the test app has an object whose header is split by `#if`, or a file that LethAL cannot parse in full;
+- any file of the test app that is not `.al`, such as a report layout or a resource file, or app.json's `resourceFolders`;
+- app.json's `runtime`, `target`, `features`, `preprocessorSymbols`, `application` or `platform`, or a dependency.
+
+An app outside the dependencies that was installed on the server, updated or removed there does the same.
 
 If you change such a file, publish the test app before you run. When the published test app holds a file that is not in the
 folder, `verify` takes every test for new after that run.
@@ -1054,11 +1058,11 @@ server, so a survivor from an earlier batch is refused as `batch-not-installed`.
 
 Verify works on `bcdev` only, and the server must have the control app that comes with this LethAL (with an older one a run
 still scores but records no test digests, and verify refuses that run as `source-predates-verify`: publish the control app, then run again). It prints one JSON object on stdout and its progress on stderr. The
-ids are checked when verify runs, not when the argv is parsed, so a wrong id is exit `6` with
-`malformed-request` rather than a usage error (exit `1`). Each call that runs at least one survivor
+ids are checked when verify runs, not when the argv is parsed, so a wrong id is exit `6` with a
+refusal (`malformed-request` when its form is wrong) rather than a usage error (exit `1`). Each call that runs at least one survivor
 publishes the test app once. **The test project IS published, and it stays installed afterwards**:
 verify does not put back the one that was there before. A refused or all-skipped call publishes
-nothing. To put your own test app back, republish it the way you normally do (verify publishes it at its own `app.json` version, so a
+nothing, except a `too-many-new-tests` refusal whose detail says that the unmutated runs had already run. To put your own test app back, republish it the way you normally do (verify publishes it at its own `app.json` version, so a
 normal republish is not refused; for the target app, see [Restoring your app after a run](../README.md#restoring-your-app-after-a-run)).
 
 ### Reading a verify result (checked)
@@ -1072,7 +1076,7 @@ normal republish is not refused; for the target app, see [Restoring your app aft
 | `newTests[].state` | `stable`, `flaky`, `red`, `flaky-unknown`, `infra-error`, `not-rerun` |
 | `newTests[].runs[].outcome` | `pass`, `fail`, `skip`, `timeout`, `deadline-exceeded`, `error`, `not-run` |
 | `results[].killedBy` | `assertion`, `runtime-error`, `other` |
-| `excludedTests[].reason` | `tests-only`, `exclude-test` |
+| `excludedTests[].reason` | `tests-only`, `exclude-test`, `company-write` |
 | `reachFilter.state` | `on`, `off` |
 | `reachFilter.reason` | `no-reach-filter`, `coverage-mode-none`, `coverage-mode-procedure`, `coverage-mode-line`, `coverage-mode-al-runner` |
 
@@ -1084,7 +1088,8 @@ run whose build predates gap ids leaves it out.
 #### Verify result notes (guidance)
 
 `excludedTests` (R759) lists the tests the source run left out of its own suite, from the
-`--tests-only` globs and `--exclude-test` names that run recorded in its database. Verify does not
+`--tests-only` globs and `--exclude-test` names that run recorded in its database, and the tests it left out because they
+write the Company table (`company-write`). Verify does not
 treat them as new: it does not run them, rerun them, or count them toward `--max-new-tests`. It
 takes no `--tests-only` or `--exclude-test` itself. The field is absent when the run left nothing
 out, and for a run made before R759 (such a run recorded no narrowing, so a test it left out still
@@ -1104,7 +1109,7 @@ codeunit, does the same with every TestPage test of the suite. There are two way
 the TestPage test out, or start a new `lethal run`, which records the TestPage test, so that it is no longer new.
 
 `notGreenInSource` (R1560) lists the tests that were not green in the source run and that you did not edit. Verify does not
-run them, and stderr names them. If such a test passes by now, for example because you repaired the app's data, only a new
+run them, and stderr names the first five. If such a test passes by now, for example because you repaired the app's data, only a new
 `lethal run` can show what it kills. What such a test, or one of `testPageRefused.tests`, means for a `survived` row stands in the row's
 `unjudged` (R1583), as in the run report. Without the field there was no such test for the row; in the output of an older
 verify it means "not known" when one of the two lists names a test.
@@ -1172,11 +1177,11 @@ exits `3`.
 
 | code | meaning |
 |---|---|
-| `0` | Every named survivor was killed and every new test is `stable` or `not-rerun`. Also returned when every survivor skipped, which measured nothing. Skipped rows are left out: some killed and the rest skipped is `0`. |
+| `0` | Every named survivor was killed, no row has an `invalidBaseline`, and every new test is `stable` or `not-rerun`. Also returned when every survivor skipped, which measured nothing. Skipped rows are left out: some killed and the rest skipped is `0`. |
 | `1` | An error, including an argv verify refuses (a missing flag, the `--out` trap). The message is on stderr and there is no JSON. |
 | `3` | **Quarantined**, including the test-app outcomes `publish-indeterminate` and `publish-anomalous`. |
 | `4` | Every non-skipped survivor is `error`: verify measured nothing that it can answer with. The mutants may have run, for example beside a TestPage test that was not sent (`notRun`). Exception: if the rows are all `error` only because a flaky new killer was demoted (R873), the exit is `5`. |
-| `5` | Not every named survivor was killed, or a new test is neither `stable` nor `not-rerun`. |
+| `5` | Not every named survivor was killed, or a row has an `invalidBaseline`, or a new test is neither `stable` nor `not-rerun`. |
 | `6` | Refused before measuring; `refused.reason` says why. |
 
 When several apply, the first in this order wins. Precedence: `3`, `6`, `4`, `5`, `0`.
@@ -1201,7 +1206,7 @@ The set of reasons is checked; the advice is guidance.
 | `not-a-survivor` | That mutant was not a survivor. Drop the id. If it is a `known-survivor`, an older LethAL did not measure it in that run: make a new `lethal run`. |
 | `carried` | The verdict was carried, so nothing of it is installed. Run a fresh `lethal run`. |
 | `source-predates-verify` | Run `lethal run` again: the run predates verify, stopped early, or its source changed while it ran. A gap id against an artifact whose manifest was written before gap ids existed refuses this way too; name its mutants as `<batchIndex>/<mutantCode>` ids instead, or run again. |
-| `source-changed` | The target changed since it was instrumented: its AL, `app.json`, or another file it is built with (a layout, translation or resource), or the run cannot say which of those it was built with. Run again. A `.json`, `.sqlite`, `.txt`, `.md` or log file counts only under one of app.json's `resourceFolders` or when the AL names it. Keep a file that changes during a run, such as a console log, outside the project. |
+| `source-changed` | The target changed since it was instrumented: its AL, `app.json`, the config's `preprocessorSymbols`, or another file it is built with (a layout, translation or resource), or the run cannot say which of those it was built with. Run again. A `.json`, `.sqlite`, `.txt`, `.md` or log file counts only under one of app.json's `resourceFolders` or when the AL names it. Keep a file that changes during a run, such as a console log, outside the project. |
 | `test-project-nested` | The `--tests` folder lies inside the target project, contains it, or cannot be resolved (R-260). The target build compiles every `.al` under its folder, so nested tests are part of the installed target app. Move the test project out of the target folder so it sits beside it, update the `--tests` you pass to both `lethal run` and `lethal verify` to that folder (no config field names the test folder), run `lethal run` again, then verify with its artifact id. Since R445 `lethal run` refuses the same layout by name (`test-project-nested`) before it builds anything; `lethal run --dry-run` without `--tests` cannot see it, and lists a nested project's test files as mutants. |
 | `covering-test-unmatched` | A covering test was renamed, renumbered or removed. Restore it, or run again. |
 | `no-tests-to-run` | Write a test first. |
@@ -1258,7 +1263,8 @@ Mark an equivalent survivor in `<project>/lethal.equivalent.json`:
    build, so a mark made under other symbols is reported stale and never applied (R214). The
    retired .NET al-runner added `CLEANSCHEMA1` to `CLEANSCHEMA25` to every build, so a mark from
    one of its runs applies to no current build. `al-runner-v3` adds none: a session refuses a v3
-   build that predefines any symbol (its `predefined-symbols` contract fact), so a bcdev run and a
+   build that predefines one of the symbols LethAL looks for (`CLEAN`, `CLEANSCHEMA`, `CLEANSCHEMA1` to `CLEANSCHEMA40`,
+   `BC1` to `BC40`; its `predefined-symbols` contract fact), so a bcdev run and a
    v3 run of the same project have the same effective set. LethAL warns by name
    (`equivalence-marks-build-symbols`) when a mark's set differs.
 
@@ -1278,8 +1284,8 @@ one. A mark without the field is refused too (`no-member-hash`): it was written 
 survivor in a trigger whose header `#if` splits has no such hash, so explain prints no `mark` for it, and says so on stderr.
 CRLF and LF line endings give the same hash. A refusal names the file, the `line` the mark was written at and your old reason.
 
-Any other mark is listed in the report's `readerMarkedEquivalent.refused` with its reason, and its
-mutant stays a plain survivor. A mark with the key alone (written before R443) is refused
+Any other mark is not applied. The report's `readerMarkedEquivalent` lists it: in `refused` with its reason, in `stale`
+(another scheme or other symbols, or no such mutant in this run) or in `contradicted` (the mutant did not survive). A mark with the key alone (written before R443) is refused
 (`no-proof`): re-mark it from a fresh report's explain. Explain prints no `mark` for a report from
 before R443, because such a report records no numbering facts.
 
