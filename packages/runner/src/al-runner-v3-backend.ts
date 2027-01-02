@@ -14972,10 +14972,10 @@ export class AlRunnerV3Backend implements ExecutionBackend {
       results.set(e.key, m);
     }
     lane.stats[echoOnlyCut ? "echoOnlyCut" : "echoOnlyOldBuild"] += echoOnly.size;
-    // R1072: only rows that are read: not behind the refusal where the first entries stand alone (R1429), nor an entry that
-    // its echo or hash refuses. An answer cut at a timeout was not compared for the refusal BEFORE it (`keptCuts`), so a
-    // difference in it could be that one's: not counted.
-    if (standsTo === undefined && (prior === undefined || partial === undefined))
+    // R1072: only rows that are read. Where the first entries stand alone (R1429), `standing` ends before the refusal: nothing
+    // is counted. An entry that its echo or hash refuses is left out. An answer cut at a timeout was not compared for the
+    // refusal BEFORE it (`keptCuts`), so a difference in it could be that one's: not counted.
+    if (prior === undefined || partial === undefined)
       this.countBehindKept(
         lane,
         standing,
