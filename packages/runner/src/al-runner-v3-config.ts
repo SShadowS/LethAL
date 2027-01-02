@@ -429,7 +429,7 @@ export function validateAlRunnerV3Config(
       r.daemonMaxRssGb < 0)
   ) {
     throw new Error(
-      `al-runner-v3-config-refused: "alRunnerV3.daemonMaxRssGb" must be a number of GiB, 0 or more (0 turns the daemon size bound off), got ${JSON.stringify(r.daemonMaxRssGb)} (R952).`,
+      `al-runner-v3-config-refused: "alRunnerV3.daemonMaxRssGb" must be a number of GiB, 0 or more (0 turns the daemon size bound off), got ${JSON.stringify(r.daemonMaxRssGb)} (R948).`,
     );
   }
   if (
@@ -439,7 +439,7 @@ export function validateAlRunnerV3Config(
       r.daemonMaxRequests < 0)
   ) {
     throw new Error(
-      `al-runner-v3-config-refused: "alRunnerV3.daemonMaxRequests" must be a whole number, 0 or more (0 turns the request bound off), got ${JSON.stringify(r.daemonMaxRequests)} (R952).`,
+      `al-runner-v3-config-refused: "alRunnerV3.daemonMaxRequests" must be a whole number, 0 or more (0 turns the request bound off), got ${JSON.stringify(r.daemonMaxRequests)} (R948).`,
     );
   }
   if (r.recheckWithheldKills !== undefined && typeof r.recheckWithheldKills !== "boolean") {

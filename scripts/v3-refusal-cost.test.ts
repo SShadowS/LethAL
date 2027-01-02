@@ -51,8 +51,10 @@ test("PR-499: every ledger cause with a specific issue is costed under it; an um
     ),
   ) as { key: string; state: string; issue?: string; note?: string }[];
   // the causes PR-499 added (its two `fixed` updates carry a "PR-499: gone on ..." note instead), less the three that
-  // PR-678 (R1342) found fixed on edge-2dc353892 (their notes now open with "PR-678 (R1342): N previously refused ...")
-  const mine = ledger.filter((e) => /^PR-499: \d+ on the BC\.History re-sweep/.test(e.note ?? ""));
+  // R1342 found fixed on edge-2dc353892. A later reading stands before PR-499's words, so they are not at the start.
+  const mine = ledger.filter(
+    (e) => e.state !== "fixed" && /PR-499: \d+ on the BC\.History re-sweep/.test(e.note ?? ""),
+  );
   expect(mine.length).toBe(89);
   expect(FAMILIES.filter((f) => PR499_FAMILIES.has(f.id)).length).toBe(PR499_FAMILIES.size);
   const nums = (s: string) => (s.match(/#\d+/g) ?? []).filter((n) => n !== "#7775");

@@ -250,8 +250,8 @@
   },
   {
     "key": "NotRun: out-of-scope: a test before this one in the codeunit did not pass (<test>: failed (<failure>)) and left a manual event subscription bound that it would have unbound later: the bindings this test starts with are n",
-    "state": "open",
-    "note": "PR-39: still seen on edge-5a58a0f16 (7 mutant sighting(s); 0 run now; apps: docshare, password, wordtpl) (was: PR-05: not re-run on edge-a184cfc79 (its projects are outside the PR-05 re-run: sources cleaned or not a BC.History sweep project); family issue (cascade after earlier test failed/refused), this instance not named in it (was: R-983: not examined))",
+    "state": "fixed",
+    "note": "PR-1078 (2027-01-02): fixed on edge-fae476988 by an invented repro: the test after one that failed with a manual subscriber still bound now runs, with the earlier failure named beside its result. The 7 mutants below were not run again. PR-39: still seen on edge-5a58a0f16 (7 mutant sighting(s); 0 run now; apps: docshare, password, wordtpl) (was: PR-05: not re-run on edge-a184cfc79 (its projects are outside the PR-05 re-run: sources cleaned or not a BC.History sweep project); family issue (cascade after earlier test failed/refused), this instance not named in it (was: R-983: not examined))",
     "issue": "#7609"
   },
   {
@@ -299,8 +299,8 @@
   },
   {
     "key": "NotRun: out-of-scope: an earlier test of this codeunit was refused while it ran (<test>: did not run (<refusal>): it can change the session language, so the state it would have left is not BC's; this failure is not trust",
-    "state": "open",
-    "note": "PR-05: seen on edge-a184cfc79 (R-993 stores); family issue (cascade after earlier test failed/refused), this instance not named in it (was: R-983's stores, a baseline refusal row (R-983 mined error mutants only))",
+    "state": "fixed",
+    "note": "PR-1078 (2027-01-02): fixed on edge-fae476988 by an invented repro: a failure after a refused test that can change the language is now reported as a failure, with the refused test named beside it. The tests below were not run again. PR-05: seen on edge-a184cfc79 (R-993 stores); family issue (cascade after earlier test failed/refused), this instance not named in it (was: R-983's stores, a baseline refusal row (R-983 mined error mutants only))",
     "issue": "#7609, #10601"
   },
   {
@@ -930,7 +930,7 @@
   {
     "key": "NotRun: out-of-scope: DotNet System.Collections.Generic.Dictionary<x>",
     "state": "open",
-    "note": "PR-678 (R1342): still refused on edge-2dc353892 for 12 of 12 previously refused test(s) (BC.History row 27). PR-05: seen on edge-a184cfc79 (R-993 stores) (was: R-983's stores, a baseline refusal row (R-983 mined error mutants only))",
+    "note": "PR-1078 (2027-01-02): still refused on edge-fae476988 for 6 of 6 tests (Dictionary.Count, a member al-runner never passes to .NET, by its own policy); the other 6 sightings are mutants, not run again. #7833 is closed: it was about GetDotNetType, and no open issue names this. PR-678 (R1342): still refused on edge-2dc353892 for 12 of 12 previously refused test(s) (BC.History row 27). PR-05: seen on edge-a184cfc79 (R-993 stores) (was: R-983's stores, a baseline refusal row (R-983 mined error mutants only))",
     "issue": "#7833"
   },
   {
@@ -1282,7 +1282,7 @@
   {
     "key": "NotRun: out-of-scope: GetDotNetType of an unassigned DotNet variable declared as Microsoft.Dynamics.Nav.Runtime.Debugger.VNProfileContract.CpuProfile (not pinned; docs/probes-needed.md)",
     "state": "open",
-    "note": "PR-678 (R1342): still refused on edge-2dc353892 for 16 of 16 previously refused test(s) (BC.History row 23). PR-05: seen on edge-a184cfc79 (R-993 stores) (was: R-983's stores, a baseline refusal row (R-983 mined error mutants only))",
+    "note": "PR-1078 (2027-01-02): still refused on edge-fae476988 for 16 of 16 tests; #7819 is open, #7833 is closed. PR-678 (R1342): still refused on edge-2dc353892 for 16 of 16 previously refused test(s) (BC.History row 23). PR-05: seen on edge-a184cfc79 (R-993 stores) (was: R-983's stores, a baseline refusal row (R-983 mined error mutants only))",
     "issue": "#7819, #7833",
     "repro": "scripts/upstream-repros/u7819-refusals"
   },
@@ -1354,15 +1354,15 @@
   },
   {
     "key": "NotRun: out-of-scope: install routine codeunit <x>.OnInstallAppPerCompany could not run: ReadFromYaml of a carriage return or a blank line in a nested, list or flow form (not pinned)",
-    "state": "open",
-    "note": "PR-678 (R1342): not decided; none of the stores the sweep re-ran meets it (the datasets are the Copilot test apps', which are not among them). PR-28: reduced: the AI Test Toolkit datasets the Copilot test apps' install reads use CRLF on every line; an invented CRLF document is still refused on edge-5a58a0f16; 451 standing sightings (10 stores); comment 6897716294 (was: PR-05: seen on edge-a184cfc79 (R-993 stores))",
+    "state": "fixed",
+    "note": "PR-1078 (2027-01-02): fixed on edge-fae476988: all 4 tests of the two Copilot test apps run now (and fail; why was not looked into), and the repro passes. PR-678 (R1342): not decided; none of the stores the sweep re-ran meets it (the datasets are the Copilot test apps', which are not among them). PR-28: reduced: the AI Test Toolkit datasets the Copilot test apps' install reads use CRLF on every line; an invented CRLF document is still refused on edge-5a58a0f16; 451 standing sightings (10 stores); comment 6897716294 (was: PR-05: seen on edge-a184cfc79 (R-993 stores))",
     "issue": "#8013, #8027",
     "repro": "scripts/upstream-repros/u8013-yaml-shapes"
   },
   {
     "key": "NotRun: out-of-scope: install routine codeunit <x>.OnInstallAppPerCompany could not run: ReadFromYaml of a line that is not <x> (the YAML form is not pinned)",
-    "state": "open",
-    "note": "PR-678 (R1342): not decided; none of the stores the sweep re-ran meets it (the datasets are the Copilot test apps', which are not among them). PR-28: on edge-5a58a0f16 the same datasets now meet 'a mapping item in a list at another indent than 4' (a list at its key's indent) and 'a number other than null and a whole number' (decimal values), both reduced; 2,384 standing sightings in 4 stores (older builds); comment 6897716294 (was: PR-05: not observed on edge-a184cfc79: its 4 test(s) stop earlier)",
+    "state": "fixed",
+    "note": "PR-1078 (2027-01-02): fixed on edge-fae476988: all 4 tests of the two Copilot test apps run now (and fail; why was not looked into), and the repro passes. PR-678 (R1342): not decided; none of the stores the sweep re-ran meets it (the datasets are the Copilot test apps', which are not among them). PR-28: on edge-5a58a0f16 the same datasets now meet 'a mapping item in a list at another indent than 4' (a list at its key's indent) and 'a number other than null and a whole number' (decimal values), both reduced; 2,384 standing sightings in 4 stores (older builds); comment 6897716294 (was: PR-05: not observed on edge-a184cfc79: its 4 test(s) stop earlier)",
     "issue": "#8013, #8027",
     "repro": "scripts/upstream-repros/u8013-yaml-shapes"
   },
@@ -2280,7 +2280,7 @@
     "key": "NotRun: out-of-scope: DotNet System.Security.Cryptography.RSAWrapper.SignData: System.Security.Cryptography.RSAWrapper.SignData has no overload taking N argument(s) of the given types (Byte[], null, RSASignaturePadding)",
     "state": "open",
     "issue": "#8268",
-    "note": "PR-135: the null-into-a-value-type-parameter family, reproduced on edge-4ebfe7913 with DateTimeOffset and Convert.ToString (#8268). Was: PR-131, 7 error mutant(s) (R-958/runs/crypto.sqlite=7)"
+    "note": "PR-1078 (2027-01-02): still refused on edge-fae476988 in an invented cell of this call; #8268 is closed, its fix serves only the calls it measured, and #11713 (open) holds the topic. PR-135: the null-into-a-value-type-parameter family, reproduced on edge-4ebfe7913 with DateTimeOffset and Convert.ToString (#8268). Was: PR-131, 7 error mutant(s) (R-958/runs/crypto.sqlite=7)"
   },
   {
     "key": "NotRun: out-of-scope: DotNet Microsoft.Dynamics.Platform.Integration.Office.FilterCollectionNode.Collection: property, field or method <x> not found on <x>",
@@ -2465,13 +2465,13 @@
     "key": "NotRun: out-of-scope: DotNet new System.Security.Cryptography.XNCertificates.CertificateRequest: new System.Security.Cryptography.XNCertificates.CertificateRequest has no overload taking N argument(s) of the given types",
     "state": "open",
     "issue": "#8268",
-    "note": "PR-135: the null-into-a-value-type-parameter family (#8268), reproduced on edge-4ebfe7913 with other types. Was: PR-131, 2 error mutant(s) (R-958/runs/crypto.sqlite=2)"
+    "note": "PR-1078 (2027-01-02): CertificateRequest, CreateSelfSigned and Export are all still refused on edge-fae476988 in one invented cell each (CreateSelfSigned under a new text, 'a null System.DateTimeOffset argument (not measured)'); #8268 is closed, its fix serves only the calls it measured, and #11713 (open) holds the topic. PR-135: the null-into-a-value-type-parameter family (#8268), reproduced on edge-4ebfe7913 with other types. Was: PR-131, 2 error mutant(s) (R-958/runs/crypto.sqlite=2)"
   },
   {
     "key": "NotRun: out-of-scope: DotNet System.Security.Cryptography.XNCertificates.CertificateRequest.CreateSelfSigned: System.Security.Cryptography.XNCertificates.CertificateRequest.CreateSelfSigned has no overload taking N argum",
     "state": "open",
     "issue": "#8268",
-    "note": "PR-135: the null-into-a-value-type-parameter family (#8268), reproduced on edge-4ebfe7913 with other types. Was: PR-131, 2 error mutant(s) (R-958/runs/crypto.sqlite=2)"
+    "note": "PR-1078 (2027-01-02): CertificateRequest, CreateSelfSigned and Export are all still refused on edge-fae476988 in one invented cell each (CreateSelfSigned under a new text, 'a null System.DateTimeOffset argument (not measured)'); #8268 is closed, its fix serves only the calls it measured, and #11713 (open) holds the topic. PR-135: the null-into-a-value-type-parameter family (#8268), reproduced on edge-4ebfe7913 with other types. Was: PR-131, 2 error mutant(s) (R-958/runs/crypto.sqlite=2)"
   },
   {
     "key": "NotRun: out-of-scope: DotNet System.Security.Cryptography.XNCertificates.XNCertificateN.Export: <x> is an instance member and the variable holds no object",
@@ -2483,7 +2483,7 @@
     "key": "NotRun: out-of-scope: DotNet System.Security.Cryptography.XNCertificates.XNCertificateN.Export: System.Security.Cryptography.XNCertificates.XNCertificateN.Export has no overload taking N argument(s) of the given types (n",
     "state": "open",
     "issue": "#8268",
-    "note": "PR-135: the null-into-a-value-type-parameter family (#8268), reproduced on edge-4ebfe7913 with other types. Was: PR-131, 2 error mutant(s) (R-958/runs/crypto.sqlite=2)"
+    "note": "PR-1078 (2027-01-02): CertificateRequest, CreateSelfSigned and Export are all still refused on edge-fae476988 in one invented cell each (CreateSelfSigned under a new text, 'a null System.DateTimeOffset argument (not measured)'); #8268 is closed, its fix serves only the calls it measured, and #11713 (open) holds the topic. PR-135: the null-into-a-value-type-parameter family (#8268), reproduced on edge-4ebfe7913 with other types. Was: PR-131, 2 error mutant(s) (R-958/runs/crypto.sqlite=2)"
   },
   {
     "key": "NotRun: out-of-scope: DotNet System.Security.Cryptography.RfcNDeriveBytes.GetBytes: <x> is an instance member and the variable holds no object",
@@ -2589,15 +2589,15 @@
   },
   {
     "key": "NotRun: out-of-scope: DotNet new System.DateTimeOffset: new System.DateTimeOffset has no overload taking N argument(s) of the given types (DateTime, null)",
-    "state": "open",
+    "state": "fixed",
     "issue": "#8268",
-    "note": "PR-135: reproduced exactly on edge-4ebfe7913 (an unassigned TimeSpan into the DateTimeOffset constructor); 1 error mutant (R-958/runs/crypto.sqlite)"
+    "note": "PR-1078 (2027-01-02): fixed on edge-fae476988: the exact repro gives BC's answer (u7995-null-value-type). PR-135: reproduced exactly on edge-4ebfe7913 (an unassigned TimeSpan into the DateTimeOffset constructor); 1 error mutant (R-958/runs/crypto.sqlite)"
   },
   {
     "key": "NotRun: out-of-scope: DotNet System.Convert.ToString: System.Convert.ToString has no overload taking N argument(s) of the given types (null, IntN)",
-    "state": "open",
+    "state": "fixed",
     "issue": "#8268",
-    "note": "PR-135: reproduced exactly on edge-4ebfe7913 (an unassigned Byte into Convert.ToString(Byte, Int32)); 1 error mutant (R-950/runs/excel.sqlite)"
+    "note": "PR-1078 (2027-01-02): fixed on edge-fae476988: the exact repro gives BC's answer (u7995-null-value-type). PR-135: reproduced exactly on edge-4ebfe7913 (an unassigned Byte into Convert.ToString(Byte, Int32)); 1 error mutant (R-950/runs/excel.sqlite)"
   },
   {
     "key": "NotRun: out-of-scope: DeleteAll on a record of a table with a filter in filter group N (the global group) that another record set: BC applies it to every record of the table for the session, the runtime does not",
@@ -2630,8 +2630,8 @@
   {
     "key": "NotRun: out-of-scope: the value of field <x> of platform table <x> is not known for field <x> of table <x>, a TableRelation without a field of a shape not measured: no corpus test pins it (docs/probes-needed.md)",
     "state": "open",
-    "issue": "#8592",
-    "note": "PR-678 (R1342): still refused on edge-2dc353892 for 6 of 6 previously refused test(s) (the partner project B baseline triage, against PR-649's on main-10dd50ecb); 6 in code's full partner project B store (edge-c15a53a36). PR-497: seen on e5176a9fd in partner project B's test stores (14: (test 14)); family relationfieldno (v3-refusal-cost.ts, PR-492/493)"
+    "issue": "#10396, #8592",
+    "note": "PR-1078 (2027-01-02): open. #8592 is closed; #10396 (open) holds the fields it left. The same text inside a store error is still refused on edge-fae476988 (22 of 22 tests, its own row); this row's tests were not run again. PR-678 (R1342): still refused on edge-2dc353892 for 6 of 6 previously refused test(s) (the partner project B baseline triage, against PR-649's on main-10dd50ecb); 6 in code's full partner project B store (edge-c15a53a36). PR-497: seen on e5176a9fd in partner project B's test stores (14: (test 14)); family relationfieldno (v3-refusal-cost.ts, PR-492/493)"
   },
   {
     "key": "NotRun: out-of-scope: RecordRef.KeyIndex on a RecordRef that is not open: BC's error text, and whether Get(RecordId) opens the table of the RecordId, are not pinned (docs/probes-needed.md)",
@@ -2649,13 +2649,13 @@
     "key": "NotRun: out-of-scope: Report.SaveAs as Pdf of report <x>: not measured on BC. Never measured: data items = another tree (measured: one; three top-level; two top-level). Nearest measured rows differ in: data items another",
     "state": "open",
     "issue": "#11493, #10378",
-    "note": "2026-12-31: #11493 added, the open issue with this refusal text, on another report; #10378 was closed 2026-12-07 (it fixed the trees it measured). PR-683: re-pointed from #9266 (closed; it fixed chains) to #10378 (PR-682: partner project B's report is a tree that branches below the top; with no rows BC 28.4 raises the empty-report error, and #10378's repro passes on bc2). Its sightings now carry the newer wording, the next row. PR-678 (R1342): not sighted under this key on edge-2dc353892 (18 BC.History stores, the partner project B baseline triage) or in code's full partner project B store (edge-c15a53a36); partner project B's report test is refused there under a newer wording of the same text, for a tree #9266's fix does not cover. PR-497: seen on e5176a9fd in partner project B's test stores (5: (mutant 4, test 1)); family saveas-pdf-tree (v3-refusal-cost.ts, PR-492/493)"
+    "note": "PR-1078 (2027-01-02): open. Two invented trees are still refused on edge-fae476988 with a longer measured list in the text (R1271). 2026-12-31: #11493 added, the open issue with this refusal text, on another report; #10378 was closed 2026-12-07 (it fixed the trees it measured). PR-683: re-pointed from #9266 (closed; it fixed chains) to #10378 (PR-682: partner project B's report is a tree that branches below the top; with no rows BC 28.4 raises the empty-report error, and #10378's repro passes on bc2). Its sightings now carry the newer wording, the next row. PR-678 (R1342): not sighted under this key on edge-2dc353892 (18 BC.History stores, the partner project B baseline triage) or in code's full partner project B store (edge-c15a53a36); partner project B's report test is refused there under a newer wording of the same text, for a tree #9266's fix does not cover. PR-497: seen on e5176a9fd in partner project B's test stores (5: (mutant 4, test 1)); family saveas-pdf-tree (v3-refusal-cost.ts, PR-492/493)"
   },
   {
     "key": "NotRun: out-of-scope: Report.SaveAs as Pdf of report <x>: not measured on BC. Never measured: data items = another tree (measured: one; one inside one inside one, the top one breaks as measured; one inside one inside one",
     "state": "open",
     "issue": "#11493, #10378",
-    "note": "2026-12-31: #11493 added, the open issue with this refusal text, on another report; #10378 was closed 2026-12-07 (it fixed the trees it measured). Still refused on edge-add508f78 as another tree; which fact differs is not known. PR-683: the newer wording of the row above (al-runner's measured list now names chains). Seen on main-10dd50ecb (PR-649's partner project B baseline triage: 1 test) and edge-2dc353892 (PR-678's: 1 test), and in code's full partner project B store (do1, edge-c15a53a36: 5, mutant 4 and test 1, PR-497's counts for the row above). PR-682 reduced it to a parent with two child data items and no rows and filed #10378 (BC 28.4 on bc2: the empty-report error; its repro passes there)"
+    "note": "PR-1078 (2027-01-02): open. Two invented trees are still refused on edge-fae476988 with a longer measured list in the text (R1271). 2026-12-31: #11493 added, the open issue with this refusal text, on another report; #10378 was closed 2026-12-07 (it fixed the trees it measured). Still refused on edge-add508f78 as another tree; which fact differs is not known. PR-683: the newer wording of the row above (al-runner's measured list now names chains). Seen on main-10dd50ecb (PR-649's partner project B baseline triage: 1 test) and edge-2dc353892 (PR-678's: 1 test), and in code's full partner project B store (do1, edge-c15a53a36: 5, mutant 4 and test 1, PR-497's counts for the row above). PR-682 reduced it to a parent with two child data items and no rows and filed #10378 (BC 28.4 on bc2: the empty-report error; its repro passes there)"
   },
   {
     "key": "NotRun: out-of-scope: an action left another row (another primary key) in Rec with changes to save (not pinned)",
@@ -2713,8 +2713,8 @@
   {
     "key": "NotRun: out-of-scope: Record.SetFilter(): a record handed by value whose view the probe did not measure (a filter in filter group N or in a group other than -N, N, N and N, the caller standing in a group other than N and",
     "state": "open",
-    "issue": "#8596",
-    "note": "PR-497: seen on e5176a9fd in partner project B's test stores (2: (mutant 1, test 1)); family by-value-view (v3-refusal-cost.ts, PR-492/493)"
+    "issue": "#11309, #12236, #8596",
+    "note": "PR-1078 (2027-01-02): not decided: its two sightings were not run again. #8596 is closed; the by-value shapes still refused are in #11309 and #12236 (open). PR-497: seen on e5176a9fd in partner project B's test stores (2: (mutant 1, test 1)); family by-value-view (v3-refusal-cost.ts, PR-492/493)"
   },
   {
     "key": "NotRun: out-of-scope: SetFilter: a Boolean filter value under GlobalLanguage N (the words of that language are not pinned)",
@@ -2763,9 +2763,9 @@
   },
   {
     "key": "NotRun: out-of-scope: the test ends while the error of a duplicate-key Insert into table CDO Setup is deferred: whether the test runner raises it at the end of the test is measured only for the default TransactionModel",
-    "state": "open",
+    "state": "fixed",
     "issue": "#10317",
-    "note": "PR-678 (R1342): not decided. In code's full partner project B store (do1, edge-c15a53a36) the mutant's site (the setup wizard page, remove-not) is no-coverage, so no test reached it; #10317 is open. PR-669: filed as #10317 (2026-12-04). #8267 is closed as not planned, and #8289 covers only leaving an asserterror body. BC 28.4 (bc2) PASSES a TransactionModel AutoRollback test that ends with a deferred duplicate-key Insert (2 runs): the held insert rolls back with its error. al-runner edge-c15a53a36 refuses that test with this key. The default model, AutoCommit and None agree with BC. Which TransactionModel the sighted test used is not re-checked (PR-497's partner project B test stores). PR-668: #8267 is closed (not planned, 'answered'). PR-497: seen on e5176a9fd in partner project B's test stores (1: (mutant 1)); family deferred-duplicate-insert (v3-refusal-cost.ts, PR-492/493)"
+    "note": "PR-1078 (2027-01-02): fixed on edge-fae476988: #10317's repro gives BC 28.4's answer in all 3 tests, the AutoRollback one included (one repro; the mutant below was not run again). PR-678 (R1342): not decided. In code's full partner project B store (do1, edge-c15a53a36) the mutant's site (the setup wizard page, remove-not) is no-coverage, so no test reached it; #10317 is open. PR-669: filed as #10317 (2026-12-04). #8267 is closed as not planned, and #8289 covers only leaving an asserterror body. BC 28.4 (bc2) PASSES a TransactionModel AutoRollback test that ends with a deferred duplicate-key Insert (2 runs): the held insert rolls back with its error. al-runner edge-c15a53a36 refuses that test with this key. The default model, AutoCommit and None agree with BC. Which TransactionModel the sighted test used is not re-checked (PR-497's partner project B test stores). PR-668: #8267 is closed (not planned, 'answered'). PR-497: seen on e5176a9fd in partner project B's test stores (1: (mutant 1)); family deferred-duplicate-insert (v3-refusal-cost.ts, PR-492/493)"
   },
   {
     "key": "NotRun: out-of-scope: view condition <x>",
@@ -2794,7 +2794,7 @@
     "key": "NotRun: out-of-scope: a permission denial (modify permission on object type N id N) where an inherent permission is not read: an indirect [InherentPermissions] attribute",
     "state": "open",
     "issue": "#8066",
-    "note": "PR-498: seen on e5176a9fd in BC.History Base Application 28.6 x Tests-Fixed Asset's baseline (42: (test 42)); #8066's text"
+    "note": "PR-1078 (2027-01-02): open by the per-test rule. No test of Tests-Fixed Asset (460) shows this text on edge-fae476988, and #8066 is closed; of the 42 tests 9 run, 27 stop at another refusal (a read permission denial), and 6 could not be matched by name. PR-498: seen on e5176a9fd in BC.History Base Application 28.6 x Tests-Fixed Asset's baseline (42: (test 42)); #8066's text"
   },
   {
     "key": "NotRun: out-of-scope: a permission denial (read permission on object type N id N) whose error is not pinned yet (a read other than FindFirst that finds no row on a table that has rows); the test is not run",
@@ -2811,15 +2811,15 @@
   },
   {
     "key": "NotRun: out-of-scope: SetValue of a text into a Text page variable with a TableRelation (whether BC takes the related row's stored value is not pinned)",
-    "state": "fixed",
-    "issue": "#9336",
-    "note": "PR-771 (R1242): the Fixed Asset baseline re-run on edge-c45721d7d (2026-12-14) does not show this text any more; its 20 tests are refused under the next row's text, a shape #9336 did not cover (#10490). PR-678 (R1342): still refused on edge-2dc353892 for 1 of 1 previously refused test(s) (BC.History row 2). PR-667/668: #9336 is closed (completed). On edge-c15a53a36 its invented repro matches BC in all 4 cells (exact key, lower case, prefix, no row) and in the comment cells it defines. The 2 comment cells it leaves undefined (a relation with a filter, a relation to a non-key field) are not reproduced. A passing repro is not a re-run, so this row stays open until the Fixed Asset baseline (PR-499 project 2) is re-run. PR-498: seen on e5176a9fd in BC.History Base Application 28.6 x Tests-Fixed Asset's baseline (20: (test 20)); filed by PR-498: BC 28.4 (bc1) takes the related row's key (case, prefix) or raises its does-not-exist error"
+    "state": "open",
+    "issue": "#9514, #9336",
+    "note": "PR-1078 (2027-01-02): open again: 1 test of BC.History row 2 is still refused under this text on edge-fae476988, as it was on edge-2dc353892. #9336 is closed; #9514 (open) holds the shapes it left. PR-771 (R1242): the Fixed Asset baseline re-run on edge-c45721d7d (2026-12-14) does not show this text any more; its 20 tests are refused under the next row's text, a shape #9336 did not cover (#10490). PR-678 (R1342): still refused on edge-2dc353892 for 1 of 1 previously refused test(s) (BC.History row 2). PR-667/668: #9336 is closed (completed). On edge-c15a53a36 its invented repro matches BC in all 4 cells (exact key, lower case, prefix, no row) and in the comment cells it defines. The 2 comment cells it leaves undefined (a relation with a filter, a relation to a non-key field) are not reproduced. A passing repro is not a re-run, so this row stays open until the Fixed Asset baseline (PR-499 project 2) is re-run. PR-498: seen on e5176a9fd in BC.History Base Application 28.6 x Tests-Fixed Asset's baseline (20: (test 20)); filed by PR-498: BC 28.4 (bc1) takes the related row's key (case, prefix) or raises its does-not-exist error"
   },
   {
     "key": "NotRun: out-of-scope: SetValue of a text into a page variable with a TableRelation, in a shape the corpus does not measure",
     "state": "open",
-    "issue": "#10490",
-    "note": "PR-771 (R1242): 20 tests on edge-c45721d7d in BC.History Base Application 28.6 x Tests-Fixed Asset's baseline, the same 20 that #9336's text held on e5176a9fd. Read from the source, not reduced: request page variables related, with a filter, to the second field of a two-field key (Integer, Text). #10490 lists a related table whose key has more than one field"
+    "issue": "#9514, #10490",
+    "note": "PR-1078 (2027-01-02): still refused on edge-fae476988 for 20 tests of Tests-Fixed Asset; #10490 was closed as a duplicate of #9514 (open). PR-771 (R1242): 20 tests on edge-c45721d7d in BC.History Base Application 28.6 x Tests-Fixed Asset's baseline, the same 20 that #9336's text held on e5176a9fd. Read from the source, not reduced: request page variables related, with a filter, to the second field of a two-field key (Integer, Text). #10490 lists a related table whose key has more than one field"
   },
   {
     "key": "NotRun: out-of-scope: a permission denial (insert permission on object type N id N) whose error is not pinned yet (made by the runtime for a page, report, xmlport or validation; ADR-N probes PN-PN); the test is not run",
@@ -2911,8 +2911,8 @@
   {
     "key": "NotRun: out-of-scope: store error the value of field <x> of platform table <x> is not known for field <x> of table <x>, a TableRelation without a field of a shape not measured: no corpus test pins it (docs/probes-needed.",
     "state": "open",
-    "issue": "#8592",
-    "note": "PR-499: 22 on the BC.History re-sweep (edge e5176a9fd); same family as ledger key 'the value of field <x> of platform table <x> is not known for field <x> of table <x>, a TableRelation without...'. PR-678 (R1342): still refused on edge-2dc353892 for 22 of 22 previously refused test(s) (BC.History row 9)"
+    "issue": "#10396, #8592",
+    "note": "PR-1078 (2027-01-02): still refused on edge-fae476988 for 22 of 22 tests, all at one field: 'S. Invoice Template Name' of 'Sales & Receivables Setup', a Code[10] field related to a Code[10] key with a filter in its where. BC 28.4 answers table 80 and field 0; an invented field of that shape is refused too, and the same field with const or no where passes. #8592 is closed; #10396 (open) holds the topic, and neither its merged rule (PR 10861, read) nor the open follow-up (PR 11296, read) has a cell for this shape. PR-499: 22 on the BC.History re-sweep (edge e5176a9fd); same family as ledger key 'the value of field <x> of platform table <x> is not known for field <x> of table <x>, a TableRelation without...'. PR-678 (R1342): still refused on edge-2dc353892 for 22 of 22 previously refused test(s) (BC.History row 9)"
   },
   {
     "key": "NotRun: out-of-scope: Report <x>: report property maximumdatasetsize is not supported yet",
@@ -2995,8 +2995,8 @@
   {
     "key": "NotRun: out-of-scope: a page opened on a record: a record handed by value whose view the probe did not measure (a filter in filter group N or in a group other than -N, N, N and N, the caller standing in a group other tha",
     "state": "open",
-    "issue": "#8596",
-    "note": "PR-499: 6 on the BC.History re-sweep (edge e5176a9fd); same family as ledger key 'Record.SetFilter(): a record handed by value whose view the probe did not measure'. PR-678 (R1342): still refused on edge-2dc353892 for 6 of 6 previously refused test(s) (BC.History row 40)"
+    "issue": "#11309, #12236, #8596",
+    "note": "PR-1078 (2027-01-02): still refused on edge-fae476988 for 6 of 6 tests (by reading: a FlowFilter and SetAutoCalcFields on the record). #8596 is closed; the by-value shapes still refused are in #11309 and #12236 (open). PR-499: 6 on the BC.History re-sweep (edge e5176a9fd); same family as ledger key 'Record.SetFilter(): a record handed by value whose view the probe did not measure'. PR-678 (R1342): still refused on edge-2dc353892 for 6 of 6 previously refused test(s) (BC.History row 40)"
   },
   {
     "key": "NotRun: out-of-scope: Record.SetCurrentKey(): a record handed by value whose view the probe did not measure (a filter in filter group N or in a group other than -N, N, N and N, the caller standing in a group other than N",
@@ -3019,8 +3019,8 @@
   {
     "key": "NotRun: out-of-scope: Record.SetRecFilter(): a record handed by value whose view the probe did not measure (a filter in filter group N or in a group other than -N, N, N and N, the caller standing in a group other than N",
     "state": "open",
-    "issue": "#8596",
-    "note": "PR-499: 4 on the BC.History re-sweep (edge e5176a9fd); same family as ledger key 'Record.SetFilter(): a record handed by value whose view the probe did not measure'"
+    "issue": "#11309, #12236, #8596",
+    "note": "PR-1078 (2027-01-02): not decided: on edge-fae476988 the 4 tests (Quality Management) stop at another refusal, a number sequence that an earlier test changed. #8596 is closed; the by-value shapes still refused are in #11309 and #12236 (open). PR-499: 4 on the BC.History re-sweep (edge e5176a9fd); same family as ledger key 'Record.SetFilter(): a record handed by value whose view the probe did not measure'"
   },
   {
     "key": "NotRun: out-of-scope: DotNet System.Data.DataTable.Columns: <x> is an instance member and the variable holds no object",
@@ -3055,8 +3055,8 @@
   {
     "key": "NotRun: out-of-scope: Record.SetRange(): a record handed by value whose view the probe did not measure (a filter in filter group N or in a group other than -N, N, N and N, the caller standing in a group other than N and",
     "state": "open",
-    "issue": "#8596",
-    "note": "PR-499: 3 on the BC.History re-sweep (edge e5176a9fd); same family as ledger key 'Record.SetFilter(): a record handed by value whose view the probe did not measure'. PR-678 (R1342): still refused on edge-2dc353892 for 3 of 3 previously refused test(s) (BC.History row 2)"
+    "issue": "#11309, #12236, #8596",
+    "note": "PR-1078 (2027-01-02): still refused on edge-fae476988 for 2 of 3 tests; the third runs (and fails). #8596 is closed; the by-value shapes still refused are in #11309 and #12236 (open). PR-499: 3 on the BC.History re-sweep (edge e5176a9fd); same family as ledger key 'Record.SetFilter(): a record handed by value whose view the probe did not measure'. PR-678 (R1342): still refused on edge-2dc353892 for 3 of 3 previously refused test(s) (BC.History row 2)"
   },
   {
     "key": "NotRun: out-of-scope: call <x>: an Option variable handed to a <x> Option parameter with another member list, from a caller the probe does not measure (not pinned)",
@@ -3152,7 +3152,7 @@
     "key": "NotRun: out-of-scope: DotNet new System.IO.Compression.ZipArchive: new System.IO.Compression.ZipArchive has no overload taking N argument(s) of the given types (Bridge, null, Boolean, UTFNEncodingSealed)",
     "state": "open",
     "issue": "#8268, #7997",
-    "note": "PR-499: 2 on the BC.History re-sweep (edge e5176a9fd); same family as ledger key 'DotNet new ...XNCertificates.CertificateRequest: new ... has no overload taking N argument(s)' (#8268); PR-673: the open #7997 quotes this text for new ZipArchive; #8268 is closed, yet an invented cell still gives it on edge-2dc353892. PR-678 (R1342): still refused on edge-2dc353892 for 2 of 2 previously refused test(s) (BC.History row 46)"
+    "note": "PR-1078 (2027-01-02): still refused on edge-fae476988 in an invented cell; #11713 (open) holds the topic; the 2 sightings are mutants, not run again. PR-499: 2 on the BC.History re-sweep (edge e5176a9fd); same family as ledger key 'DotNet new ...XNCertificates.CertificateRequest: new ... has no overload taking N argument(s)' (#8268); PR-673: the open #7997 quotes this text for new ZipArchive; #8268 is closed, yet an invented cell still gives it on edge-2dc353892. PR-678 (R1342): still refused on edge-2dc353892 for 2 of 2 previously refused test(s) (BC.History row 46)"
   },
   {
     "key": "NotRun: out-of-scope: GetBySystemId of Upgrade Tags while the error of an Insert into it is deferred (a duplicate key, or a value its SQL column cannot hold): whether the read raises it is not pinned (docs/probes-needed.",
@@ -3223,8 +3223,8 @@
   {
     "key": "NotRun: out-of-scope: DeleteAll with delete events, database triggers or OnDelete over two or more rows of a record sorted descending: the order of the row code is not pinned",
     "state": "open",
-    "issue": "#9439",
-    "note": "PR-499: 1 on the BC.History re-sweep (edge e5176a9fd); issue #9439 title 'Descending DeleteAll: row code that reads a table is refused; probe the read cells' (closed relative #9401)"
+    "issue": "#10860, #9439",
+    "note": "PR-1078 (2027-01-02): still refused on edge-fae476988 for its 1 test; #9439 was closed as a duplicate of #10860 (open). PR-499: 1 on the BC.History re-sweep (edge e5176a9fd); issue #9439 title 'Descending DeleteAll: row code that reads a table is refused; probe the read cells' (closed relative #9401)"
   },
   {
     "key": "NotRun: out-of-scope: DotNet Microsoft.Dynamics.Nav.Client.BusinessChart.BusinessChartData member on something that is not a Microsoft.Dynamics.Nav.Client.BusinessChart.BusinessChartData the runtime made",
