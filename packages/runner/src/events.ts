@@ -260,8 +260,8 @@ export type RunEventInput =
   | {
       /**
        * Emitted after `resolveResume` (orchestrator.ts) returns, before any mutant event. Final
-       * `carriedMutants`/`skippedStranded` do NOT ride here — the fold counts them 1:1 from
-       * `mutant-carried`/`mutant-skipped-stranded` events, which is what lets Task 3 delete the
+       * `carriedMutants`/`skippedStranded` do NOT ride here — the fold counts them from the
+       * `mutant-carried`/`mutant-skipped-stranded` events and the final rows (R1505, R1617), which is what lets Task 3 delete the
        * orchestrator's own `resumedMutantCount`/`strandedSkippedCount` counters rather than
        * keeping two accountings of the same quantity.
        *

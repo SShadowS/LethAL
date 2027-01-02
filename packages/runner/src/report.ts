@@ -2663,7 +2663,7 @@ export interface SessionReport {
    * nothing carryable (every verdict was an `error`, or every identity key collided), and the
    * reader should see that the resume bought nothing rather than assume it worked. R1505: a carried
    * survivor that the shaped recheck killed is this run's row and is not counted, so with
-   * `shapedRecheck.killed` above 0 the count can also be 0 for that reason.
+   * `shapedRecheck.killed` above 0 the count can also be 0 for that reason. So it can with `carriedThenLost` (R1617).
    */
   readonly resumedFrom?: {
     readonly runId: number;

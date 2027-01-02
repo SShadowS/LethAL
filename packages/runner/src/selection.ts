@@ -884,6 +884,10 @@ export function unreachedTables(
   return greenHasEntry ? (key) => !touched.has(key) : undefined;
 }
 
+/** The text of `coverage-unplaceable` (R175) for `count` mutants. */
+export const unplaceableWarning = (count: number): string =>
+  `[lethal] ${count} mutant(s) are reported no-coverage (or error, where a test that did not pass reaches them) because coverage saw their object execute a member it could not NAME, not because nothing executed them (R175). That is a limit of LethAL's attribution, NOT a statement that your tests miss this code. Re-run with coverage off to score them (bcdev: "coverageMode": "none"; al-runner-v3: "alRunnerV3": {"coverage": "none"}): it runs every mutant against every green test and uses no attribution at all.`;
+
 export function coverageFilter(
   mutants: readonly MutantManifestEntry[],
   index: CoverageIndex,
@@ -1174,10 +1178,7 @@ export function coverageFilter(
     );
   }
   if (unplaceable.size > 0) {
-    warn(
-      "coverage-unplaceable",
-      `[lethal] ${unplaceable.size} mutant(s) are reported no-coverage (or error, where a test that did not pass reaches them) because coverage saw their object execute a member it could not NAME, not because nothing executed them (R175). That is a limit of LethAL's attribution, NOT a statement that your tests miss this code. Re-run with coverage off to score them (bcdev: "coverageMode": "none"; al-runner-v3: "alRunnerV3": {"coverage": "none"}): it runs every mutant against every green test and uses no attribution at all.`,
-    );
+    warn("coverage-unplaceable", unplaceableWarning(unplaceable.size));
   }
   if (refused.size > 0) {
     const reasons = [...new Set(refused.values())].map((r) => `  ${r}`);

@@ -617,6 +617,7 @@ import {
   testKeyOf,
   testsReachingTrigger,
   twinSitesOf,
+  unplaceableWarning,
   unreachedTables,
 } from "./selection";
 import type {
@@ -13838,9 +13839,9 @@ async function runSessionBody(
         // it would double-count mutants the SESSION already ran against every green test. The
         // number on the report means "took the all-green-tests fallback in the run that decided the
         // verdict", and this call decides no verdict.
-        const unsupportedCoverage =
+        const unsupportedSplit =
           uncovered.length === 0
-            ? new Map<string, readonly TestMethodRef[]>()
+            ? undefined
             : coverageFilter(
                 // R298: a refused mutant was decided by the green split; it is left out here so
                 // its refusal is not warned a second time. `batchRefused` stays as the guard.
@@ -13859,11 +13860,23 @@ async function runSessionBody(
                 undefined,
                 true,
                 batchRefused,
-                // R1617: the green split has warned about these same mutants, so this call does not count them again.
                 (code, message) => {
                   if (code !== "coverage-unplaceable") emit({ type: "warning", code, message });
                 },
-              ).covered;
+              );
+        const unsupportedCoverage =
+          unsupportedSplit?.covered ?? new Map<string, readonly TestMethodRef[]>();
+        // R1617: the green split has warned about the mutants it could not place. Only the ones that a test that did not
+        // pass adds are new.
+        const newlyUnplaceable = [...(unsupportedSplit?.unplaceable ?? [])].filter(
+          (id) => !unplaceableIds.has(id),
+        ).length;
+        if (newlyUnplaceable > 0)
+          emit({
+            type: "warning",
+            code: "coverage-unplaceable",
+            message: unplaceableWarning(newlyUnplaceable),
+          });
         // R69 (closed): a mutant covered ONLY by a test this session cannot run is NAMED rather
         // than silently scored `no-coverage`. Recording is deferred until after the fenced mutant
         // loop below so the note can quote what THIS batch observed; everything with no such

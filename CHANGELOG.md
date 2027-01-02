@@ -198,9 +198,9 @@ each one, and [`ROADMAP.md`](ROADMAP.md) indexes them.
 
 - **The numbers in a report and on the console were compared with the rows they count, and the wrong ones are corrected** (R1617). No
   verdict and no score was wrong, and none changes:
-  - **A run that lost a batch** (a lost lease, for example) still counted that batch's rows as carried from the older run, and as mutants
-    that coverage could not place. They are errors now in every count. `resumedFrom.carriedThenLost` says how many carried verdicts were
-    lost.
+  - **A resumed run that lost a batch** (a lost lease, for example) still counted that batch's rows as carried from the older run.
+    `resumedFrom.carriedThenLost` now says how many carried verdicts were lost.
+  - **`unplaceableMutants` holds only mutants that read `no-coverage`.** It also named some that ended as an `error`.
   - **An equivalence mark is not contradicted by an `error`.** Nothing was measured, so the mark is listed in the new
     `readerMarkedEquivalent.notJudged` with the reason. Keep such a mark.
   - **The score line adds up.** `deadline-exceeded` stood beside `error` and was also counted in it. Now every cause of an error stands in

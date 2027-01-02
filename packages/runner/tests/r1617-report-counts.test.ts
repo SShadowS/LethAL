@@ -263,6 +263,10 @@ describe("R1617: a batch that is lost after its rows were counted", () => {
     expect(gone.report.unplaceableMutants).toEqual([]);
     expect(gone.report.validity.caveats).not.toContain("attribution-unplaceable");
     expect(gone.text).not.toContain("COULD NOT PLACE");
+    // No batch is lost here: a red test reaches the mutant by name.
+    const red = resumed(1, [scored("M0001", "error")], split);
+    expect(broken(red.report)).toEqual([]);
+    expect(red.report.unplaceableCount).toBe(0);
   });
 });
 
@@ -317,8 +321,9 @@ const TESTS_AL = `codeunit 50200 "Target Tests"
 }
 `;
 
-/** Both tests run a member of the target that cannot be named, and one of them is red. */
+/** One test is red. The red one, or both, run a member of the target that cannot be named. */
 class GapBackend implements ExecutionBackend {
+  constructor(private readonly gapIn: "both" | "red") {}
   private byId = new Map<string, MutantManifestEntry>();
   private readonly testApp = servesTestApp();
   fetchPublishedAppPackage = this.testApp.fetchPublishedAppPackage;
@@ -356,7 +361,9 @@ class GapBackend implements ExecutionBackend {
       coverage: {
         granularity: "procedure",
         entries: [{ objectType: "Codeunit", objectId: 50100, procedure: "Other" }],
-        namingGaps: [{ objectType: "Codeunit", objectId: 50100 }],
+        ...(red || this.gapIn === "both"
+          ? { namingGaps: [{ objectType: "Codeunit", objectId: 50100 }] }
+          : {}),
       },
     };
   }
@@ -371,7 +378,7 @@ describe("R1617: the counts in a session's warnings", () => {
     for (const r of roots) removeScratchDir(r);
   });
 
-  test("unplaceable mutants are warned about once, and a resume says that no-coverage is derived again", async () => {
+  async function sessions(gapIn: "both" | "red") {
     const root = await mkdtemp(join(tmpdir(), "lethal-r1617-"));
     roots.push(root);
     const dirs = {
@@ -397,7 +404,7 @@ describe("R1617: the counts in a session's warnings", () => {
     const session = async (extra: object = {}) => {
       const events: RunEvent[] = [];
       const report = await runSession({
-        backend: new GapBackend(),
+        backend: new GapBackend(gapIn),
         store,
         ...dirs,
         selectorIds: { selectorId: 50290, controlId: 50291, tableId: 50292 },
@@ -408,7 +415,22 @@ describe("R1617: the counts in a session's warnings", () => {
         events.flatMap((e) => (e.type === "warning" && e.code === code ? [e.message] : []));
       return { report, warned };
     };
+    return { store, session };
+  }
 
+  // Red: drop the warning of the split over the red tests altogether.
+  test("unplaceable mutants that only a red test shows are warned about too", async () => {
+    const { session } = await sessions("red");
+    const { report, warned } = await session();
+    expect(report.counts.noCoverage).toBe(report.mutants.length);
+    expect(report.unplaceableCount).toBe(0);
+    expect(warned("coverage-unplaceable")).toEqual([
+      expect.stringContaining(`[lethal] ${report.mutants.length} mutant(s) are reported`),
+    ]);
+  });
+
+  test("unplaceable mutants are warned about once, and a resume says that no-coverage is derived again", async () => {
+    const { store, session } = await sessions("both");
     const first = await session();
     const n = first.report.mutants.length;
     expect(n).toBeGreaterThan(0);
