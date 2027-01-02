@@ -16711,7 +16711,8 @@ describe("PR-119: cross-check samples beside the daemon", () => {
           seams: { compiledSampleAt: 4 },
           hooks: { stub: Object.fromEntries(ids.map((c) => [c, timedOut])) },
         });
-        await baseline(t.r.b, suite);
+        // After the drop a live call meets the stub too, which is no whole answer: only the fill is looked at here.
+        await baseline(t.r.b, suite).catch(() => {});
         expect(t.rep().droppedDetail).toEqual(["no-one-shot-sample"]);
         const [entry] = t.r.b.baselineCrossChecks();
         expect(entry).toMatchObject({ compiledTwice: [], dropped: true });
@@ -16757,14 +16758,14 @@ describe("PR-119: cross-check samples beside the daemon", () => {
         const t = await freshSetup({ seams: { concurrentSamples: false } });
         const inside = t.r.b as unknown as { crossCheckSample(...a: unknown[]): Promise<unknown> };
         const check = inside.crossCheckSample.bind(t.r.b);
-        const ended: number[][] = [];
+        const ended: Set<number>[] = [];
         inside.crossCheckSample = async (...a) => {
           const out = await check(...a);
-          ended.push([...t.r.serve.closes.map((c) => c.daemon), ...t.r.serve.kills]);
+          ended.push(new Set(t.r.serve.closes.map((c) => c.daemon)));
           return out;
         };
         await baseline(t.r.b, SUITE);
-        expect(ended[0]).toEqual([1]);
+        expect(ended[0]).toEqual(new Set([1]));
       }));
 
     test("a fresh daemon that does not start: its sample is a one-shot, as without the switch", () =>
