@@ -1278,6 +1278,8 @@ Leg T is judged against the committed alpha.2 baseline with the pinned keys over
   duplicate key, 4 TestPage, and R975's 6 Data Main `OnValidate` rows that read `no-coverage` by line attribution).
 
 ## History
+- 2027-01-02 (R1617: counts in the report, the warnings and the console corrected): **PASS, all 34 legs, at a32e04562 on edge-fae476988.** Every verdict table equals the next entry's. Apart from times, paths, random values and
+  two reworded texts, one count differs: `TS-off` sent 7 warm-ups, before 6, which is timing (see the R1072 entry). Log: `/coord/handoff/PR-1083/gate-v3-a32e04562.log`.
 - 2027-01-02 (R1606: baseline samples in fresh `serve` processes, opt-in): **PASS, all 34 legs, at fc90decd3 on edge-fae476988.** Leg DBM's third session, `dbm-fresh`, as pre-committed: 17 / 5 / 103 over 125, equal per mutant to the
   daemon session, one sample compiled again and one with a second run only, no fallback. Leg KP as in the next entry. Log: `/coord/handoff/PR-1054/gate-v3-fc90decd3.log`.
 - 2027-01-02 (R1072: the rows behind a kept refusal in its own answer are counted): **PASS, all 34 legs, at 6d410164d on edge-fae476988.** Leg KP as pre-committed in both sessions: 1 answer, 0 of 52 compared rows differ, 25 cannot be
