@@ -13369,11 +13369,12 @@ export class AlRunnerV3Backend implements ExecutionBackend {
     }
     this.loginCensusActive = false;
     // login-ids.txt is written ONCE, to every lane, and is constant from here on (it is in every recording's key).
-    this.loginSet = new Set(ids);
+    const set = new Set(ids);
+    this.loginSet = set;
     this.loginIdsExpected = loginIdsText(ids);
     await this.setLoginIds(this.loginIdsExpected);
     this.notify(LOGIN_CENSUS_CODE, censusOkText(ids, monoNow() - t0));
-    await this.runGuardCheck(lane, s);
+    await this.runGuardCheck(lane, s, set);
   }
 
   /** A fresh replay-OFF session (the lane's baseline daemon gives way) runs the census codeunit as one NONE entry. */
@@ -13436,7 +13437,7 @@ export class AlRunnerV3Backend implements ExecutionBackend {
    * A codeunit in whose request no entry replayed is named in the warning. Since al-runner #11026 the first entry can take
    * another codeunit's recording, so a replay does not say WHICH entry replayed (R1518). Report only: its entries run as usual.
    */
-  private async runGuardCheck(lane: Lane, s: number): Promise<void> {
+  private async runGuardCheck(lane: Lane, s: number, loginSet: ReadonlySet<string>): Promise<void> {
     const t0 = monoNow();
     const byMode = new Map<string, { mode: RequestMode; cus: number[] }>();
     for (const cu of [...this.suitePerCodeunit.keys()].sort((a, b) => a - b)) {
@@ -13471,7 +13472,7 @@ export class AlRunnerV3Backend implements ExecutionBackend {
             test,
             ...this.exactlyLeftOut(cu), // R1433
           }));
-          assertEntriesWellFormed(entries, "Codeunit0.", false, this.loginSet ?? new Set());
+          assertEntriesWellFormed(entries, "Codeunit0.", false, loginSet);
           const before = loginStartsOf(daemon.server.stderrSoFar());
           await daemon.server.runEntries(
             { ...lane.requestBase(mode), entries },
