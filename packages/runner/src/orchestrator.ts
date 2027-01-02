@@ -21529,7 +21529,7 @@ async function runMutantsParallel(
       knownHangs?: () => KnownHangs | undefined;
       /** PR-592: the split look-ahead in windows (`LETHAL_V3_LOOKAHEAD`; Infinity: no bound); absent: 1. */
       lookAheadWindows?: () => number;
-      /** R1453: the two-step send (`LETHAL_V3_PREFETCH_STEPS`), or undefined = off. Only a packed prefetch uses it. */
+      /** R1453: the send in steps (`LETHAL_V3_PREFETCH_STEPS`), or undefined = off. Only a packed prefetch uses it. */
       prefetchSteps?: () => V3PrefetchSteps | undefined;
       /** PR-644: TEST-ONLY window cap a lane, in test methods (`LETHAL_V3_TEST_WINDOW_METHODS`); undefined: production. */
       testWindowMethods?: () => number | undefined;

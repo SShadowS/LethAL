@@ -97,7 +97,7 @@ const isA = (cu: TestCu): boolean => cu.id === CU_A.id;
 const failsIn = (...runs: number[]): SessionRigOpts =>
   only((cu, n) => (isA(cu) ? (runs.includes(n) ? aRows("A2") : aRows()) : undefined));
 
-for (const steps of [undefined, 2] as const) {
+for (const steps of [undefined, 2, "doubling"] as const) {
   const more = steps === undefined ? {} : { prefetchSteps: steps };
   describe(`LETHAL_V3_KILL_CHECK_ALONE, prefetch steps ${steps ?? "off"}`, () => {
     // Red: send today's pair whatever the check alone says, or never look at `killCheckAlone`.

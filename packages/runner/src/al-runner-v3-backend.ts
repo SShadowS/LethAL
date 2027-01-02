@@ -1483,7 +1483,7 @@ export interface AlRunnerV3Config {
   readonly unitOrder?: V3UnitOrder;
   /** PR-592: the split queue's look-ahead in windows (Infinity: no bound). Internal. Unset: `LETHAL_V3_LOOKAHEAD`. */
   readonly lookAhead?: number;
-  /** R1453: the two-step send. Internal. Unset: `LETHAL_V3_PREFETCH_STEPS`. */
+  /** R1453: the send in steps. Internal. Unset: `LETHAL_V3_PREFETCH_STEPS`. */
   readonly prefetchSteps?: V3PrefetchSteps;
   /** R1453: a kill is checked with its killing test alone first. Internal. Unset: `LETHAL_V3_KILL_CHECK_ALONE`. */
   readonly killCheckAlone?: boolean;
@@ -4022,6 +4022,8 @@ class Lane {
   private readonly deployTaken = new Set<string>();
   /** PR-100: this lane has started a mutant-phase daemon (a redeploy after that is `after-deploy`). */
   startedMutantDaemon = false;
+  /** R1453: this lane's closes that cost a warm-up, without those whose request goes again: what PR-250's guard is told of. */
+  countedCloses = 0;
   /** PR-918 (R1223, form G): the nonce line `login-ids.txt` holds while a confirm, pair or repro request is in flight. */
   loginNonce: string | undefined;
   /** PR-918: a kill-pair request (`sendKillPairOn`, `batchKillPairs`) is being sent: its callers set this. */
@@ -5008,6 +5010,7 @@ export class AlRunnerV3Backend implements ExecutionBackend {
       st.lastText = detail?.text ?? eventOnly?.text ?? family ?? "";
     }
     if (V3_ROUTINE_CLOSES.has(reason)) return;
+    if (eventOnly?.resent !== true) lane.countedCloses += 1;
     const evFamily = family ?? eventOnly?.family;
     const evText = detail?.text ?? eventOnly?.text;
     const evTest = detail?.test ?? eventOnly?.test;
@@ -15569,7 +15572,7 @@ export class AlRunnerV3Backend implements ExecutionBackend {
     return this.lookAheadKnob;
   }
 
-  /** R1453: the two-step send (`2`), its count only (`count`), or undefined (off). */
+  /** R1453: the send in steps (`2` or `doubling`), the count only (`count`), or undefined (off). */
   prefetchSteps(): V3PrefetchSteps | undefined {
     return this.prefetchStepsKnob;
   }
@@ -15738,6 +15741,7 @@ export class AlRunnerV3Backend implements ExecutionBackend {
     // "the whole batch is refused" and stop the session (R912).
     const split = this.prefetchStepsKnob !== "count" && ranBefore ? candidates : [];
     const resent = new Set<string>(); // one for all steps: a mutant is sent again at most once a call
+    const closesBefore = lane.countedCloses;
     const asked = await this.sendPrefetchGroups(
       lane,
       split.length === 0
@@ -15777,10 +15781,17 @@ export class AlRunnerV3Backend implements ExecutionBackend {
         if (this.confirmedKill(lane, p.mutantId, before)) killedAfter.set(p.mutantId, step);
         else next.push(p);
       }
+      // Each step is a request that can close the daemon, no mutant is finished in between, and 10 such closes in a row stop
+      // the session (PR-250). So after the first step that closed one, all that is left goes at once: as with two steps, at
+      // most two steps of a call close a daemon.
+      const allLeft = lane.countedCloses > closesBefore;
       const askedStep = await this.sendPrefetchGroups(
         lane,
         this.prefetchGroups(
-          next.map((p) => ({ ...p, refs: p.refs.filter((r) => stepIn(p, r) === step) })),
+          next.map((p) => ({
+            ...p,
+            refs: p.refs.filter((r) => (allLeft ? stepIn(p, r) >= step : stepIn(p, r) === step)),
+          })),
         ),
         resent,
         unitOf,
@@ -15798,6 +15809,7 @@ export class AlRunnerV3Backend implements ExecutionBackend {
         }),
       );
       if (!askedStep) return;
+      if (allLeft) break;
       open = next.filter((p) => (stepsBy.get(p.mutantId)?.length ?? 0) > step + 1);
     }
     for (const p of split) {
@@ -16462,7 +16474,7 @@ export class AlRunnerV3Backend implements ExecutionBackend {
     if (step !== undefined) step.retries += 1;
     this.notify(
       "al-runner-v3-left-out-retry",
-      `[lethal] al-runner-v3-left-out-retry: a live request for Codeunit${id} under ${m} gave no usable answer (${why}); its step 2 was left out, so it is sent once more (R1453).`,
+      `[lethal] al-runner-v3-left-out-retry: a live request for Codeunit${id} under ${m} gave no usable answer (${why}); the steps of the prefetch had left it out, so it is sent once more (R1453).`,
     );
     return true;
   }
