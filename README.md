@@ -24,9 +24,9 @@ fails. Your suite caught it, which is the good outcome. It **survives** when eve
 passes, which means nothing you have written notices that behaviour. It is **no-coverage** when no
 test runs that code at all. The share your tests killed is the **mutation score**.
 
-**Your source tree is never modified.** LethAL copies your project into a scratch directory under
+**Your AL is never modified.** LethAL copies your project into a scratch directory under
 the OS temp dir, changes the copy there, compiles that, and publishes it. There is nothing to
-revert. A clean run removes that directory at the end; a run that fails or is quarantined keeps it
+revert. In your project it writes only its database, `lethal.sqlite` (`--db` puts it elsewhere). A clean run removes that directory at the end; a run that fails or is quarantined keeps it
 and prints its path, since its files name the cause. What *does* persist is on the server: the modified build stays published until you
 republish your own app (see [Restoring your app after a run](#restoring-your-app-after-a-run)),
 which is why LethAL is for a **sandbox or dev container, never a production tenant**. `lethal run` never modifies or publishes your test project. `lethal verify` compiles and publishes it once per call that runs a survivor, and leaves it installed; to put your own test app back, republish it the way you normally do (for the target app, see [Restoring your app after a run](#restoring-your-app-after-a-run)).
